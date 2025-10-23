@@ -1,3 +1,4 @@
+![](./images/architectur.jpg)
 ## outer percetion
 - sensors
 	- GNSS (White lines high intensity, road high freq)
