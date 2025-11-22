@@ -1,0 +1,35 @@
+FROM osrf/ros:jazzy-desktop-full AS base
+ARG USERNAME=ros
+ARG USER_UID=1000
+ARG USER_GID=$USER_UID
+
+RUN if id -u $USER_UID ; then userdel `id -un $USER_UID` ; fi
+
+# Create the user
+RUN groupadd --gid $USER_GID $USERNAME \
+    && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME \
+    #
+    # [Optional] Add sudo support. Omit if you don't need to install software after connecting.
+    && apt-get update \
+    && apt-get install -y sudo \
+    && echo $USERNAME ALL=\(root\) NOPASSWD:ALL > /etc/sudoers.d/$USERNAME \
+    && chmod 0440 /etc/sudoers.d/$USERNAME
+RUN apt-get update && apt-get upgrade -y
+RUN apt-get install -y python3-pip
+
+
+RUN apt update && apt install -y wget fish eza
+RUN wget -O /etc/apt/keyrings/hdsvehint.gpg https://vehint.hds.utc.fr/hdsvehint.gpg
+RUN echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/hdsvehint.gpg] https://vehint.hds.utc.fr/rosdep/ noble main" | tee /etc/apt/sources.list.d/hds.list
+RUN echo "yaml https://vehint.hds.utc.fr/rosdep/jazzy.yaml" | tee /etc/ros/rosdep/sources.list.d/30-hdsbase.list
+RUN apt update
+
+USER $USERNAME
+RUN rosdep update
+
+# QOL & Autosource ros entrypoint
+ENV SHELL /usr/bin/fish
+COPY --chown=1000:1000 .devcontainer/config.fish /home/$USERNAME/.config/fish/config.fish
+
+# [Optional] Set the default user. Omit if you want to keep the default as root.
+CMD ["/bin/fish"]
