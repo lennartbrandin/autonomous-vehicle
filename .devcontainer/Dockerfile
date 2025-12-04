@@ -14,11 +14,14 @@ RUN groupadd --gid $USER_GID $USERNAME \
     && apt-get install -y sudo \
     && echo $USERNAME ALL=\(root\) NOPASSWD:ALL > /etc/sudoers.d/$USERNAME \
     && chmod 0440 /etc/sudoers.d/$USERNAME
+
+# Deps
 RUN apt-get update && apt-get upgrade -y
 RUN apt-get install -y python3-pip
-
-
 RUN apt update && apt install -y wget fish eza
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+# SY27 deps
 RUN wget -O /etc/apt/keyrings/hdsvehint.gpg https://vehint.hds.utc.fr/hdsvehint.gpg
 RUN echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/hdsvehint.gpg] https://vehint.hds.utc.fr/rosdep/ noble main" | tee /etc/apt/sources.list.d/hds.list
 RUN echo "yaml https://vehint.hds.utc.fr/rosdep/jazzy.yaml" | tee /etc/ros/rosdep/sources.list.d/30-hdsbase.list

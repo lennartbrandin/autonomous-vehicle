@@ -1,0 +1,6 @@
+outs:
+- md5: 24e13829b8c6e080b3765e989bee26ef.dir
+  size: 1653623493
+  nfiles: 2
+  hash: md5
+  path: sy27_road_ground_truth_live

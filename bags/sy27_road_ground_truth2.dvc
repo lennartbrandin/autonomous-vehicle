@@ -1,0 +1,6 @@
+outs:
+- md5: 8cab9aa827ebd1e13c5c9537d0414048.dir
+  size: 55360526
+  nfiles: 2
+  hash: md5
+  path: sy27_road_ground_truth2

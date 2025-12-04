@@ -1,0 +1,7 @@
+[core]
+    analytics = false
+    remote = s3
+['remote "s3"']
+    endpointurl = https://s3.lennartbrandin.com
+    url = s3://sy27/
+    allow_anonymous_login = true
