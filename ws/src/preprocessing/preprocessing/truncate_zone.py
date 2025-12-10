@@ -6,6 +6,7 @@ from sensor_msgs.msg import PointCloud2, PointField
 from visualization_msgs.msg import Marker
 from geometry_msgs.msg import Vector3, Point
 from sklearn.linear_model import RANSACRegressor
+from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 
 
 def dtype_to_fields(dtype):
@@ -135,7 +136,7 @@ class FilterPointCloud(Node):
         )
         self.create_timer(4, self.draw_box)
 
-        self.get_logger().info("Subscribed to /points")
+        self.get_logger().debug("Subscribed to /points")
 
     def listener_callback(self, msg: PointCloud2):
         points = read_lidar_fields(msg)
@@ -156,7 +157,9 @@ class FilterPointCloud(Node):
 
         publish_pointcloud(self.pub_zone, msg.header, truncated_points)
 
-        self.log.info(f"Published truncated point cloud with {points.shape[0]} points.")
+        self.log.debug(
+            f"Published truncated point cloud with {points.shape[0]} points."
+        )
 
     def draw_box(self):
         box = Marker()
@@ -177,39 +180,52 @@ class FilterPointCloud(Node):
 class GroundPlane(Node):
     """Find ground plane with RANSAC
     subscribe to /truncate_zone/LiDAR/around (Truncated PointCloud2)
-    publish to /ground_plane (PointCloud2)
+    publish to /truncate_zone/LiDAR/ground_plane (PointCloud2)
+    publish to /truncate_zone/LiDAR/ground_plane/plane (Marker)
     """
 
     def __init__(self):
         super().__init__("GroundPlane")
         self.log = self.get_logger()
 
-        self.subscription = self.create_subscription(
-            PointCloud2, "/truncate_zone/LiDAR/around", self.listener_callback, 10
+        qos_policy = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,  # Matches standard LiDAR output
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,  # Keep only most recent
         )
-        self.pub_groundplane = self.create_publisher(PointCloud2, "/ground_plane", 10)
 
-        self.ransac = RANSACRegressor()
+        self.subscription = self.create_subscription(
+            PointCloud2,
+            "/truncate_zone/LiDAR/ground_low_intensity",
+            self.listener_callback,
+            qos_policy,
+        )
+        self.pub_ground = self.create_publisher(
+            PointCloud2, "/truncate_zone/LiDAR/ground_plane", 10
+        )
+        self.ransac = RANSACRegressor(residual_threshold=0.5)
 
     @time_func
     def listener_callback(self, msg: PointCloud2):
         points = read_lidar_fields(msg)
-        self.log.info(f"Received point cloud with {points.shape[0]} points.")
+        self.log.debug(f"Received point cloud with {points.shape[0]} points.")
 
         # Find ground plane
         XY = np.vstack((points["x"], points["y"])).T
         Z = points["z"]
-        step = 40  # Decrease number of points for RANSAC fitting
+        step = 100  # Decrease number of points for RANSAC fitting
         self.ransac.fit(XY[::step], Z[::step])
 
         # Calculate errors
         Z_pred = self.ransac.predict(XY)
-        errors = Z - Z_pred
 
-        ground_mask = np.abs(errors) < 0.1
-        points_ground = points[ground_mask]
+        errors = np.abs(Z - Z_pred)
+        threshold = 0.3  # Meters
 
-        publish_pointcloud(self.pub_groundplane, msg.header, points_ground)
+        truncate_mask = errors < threshold
+        truncate_points = points[truncate_mask]
+
+        publish_pointcloud(self.pub_ground, msg.header, truncate_points)
 
 
 def main(args=None):
@@ -218,9 +234,18 @@ def main(args=None):
     zones = [
         ("interest", 0.0, 20.0, -10.0, 10.0, -2.0, 5.0),
         ("around", -50.0, 50.0, -50.0, 50.0, -10.0, 10.0),
-        ("ground", -50.0, 50.0, -50.0, 50.0, -2.0, -1.5),
-        ("ground_low_intensity", -50.0, 50.0, -50.0, 50.0, -2.0, -1.5, 0, 10),
-        ("ground_high_intensity", -50.0, 50.0, -50.0, 50.0, -2.0, -1.5, 30, 255),
+        ("ground", -50.0, 50.0, -50.0, 50.0, -3.0, -1.0),
+        (
+            "ground_low_intensity",
+            -50.0,
+            50.0,
+            -50.0,
+            50.0,
+            -3.5,
+            -1.5,
+            0,
+            10,
+        ),  # For RANSAC
     ]
     for zone in zones:
         node = FilterPointCloud(*zone)
