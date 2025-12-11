@@ -26,6 +26,8 @@ RUN wget -O /etc/apt/keyrings/hdsvehint.gpg https://vehint.hds.utc.fr/hdsvehint.
 RUN echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/hdsvehint.gpg] https://vehint.hds.utc.fr/rosdep/ noble main" | tee /etc/apt/sources.list.d/hds.list
 RUN echo "yaml https://vehint.hds.utc.fr/rosdep/jazzy.yaml" | tee /etc/ros/rosdep/sources.list.d/30-hdsbase.list
 RUN apt update
+RUN apt install -y ros-jazzy-foxglove-bridge
+RUN apt install -y ros-jazzy-novatel-oem7-msgs ros-jazzy-can-zoe-interfaces
 
 USER $USERNAME
 RUN rosdep update
