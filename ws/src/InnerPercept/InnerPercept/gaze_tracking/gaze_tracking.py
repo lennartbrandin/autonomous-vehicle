@@ -2,6 +2,8 @@ from __future__ import division
 import os
 import cv2
 import dlib
+import numpy as np
+import math
 from .eye import Eye
 from .calibration import Calibration
 
@@ -66,7 +68,7 @@ class GazeTracking(object):
     def pupil_left_coords(self):
         """Returns the coordinates of the left pupil"""
         if self.pupils_located:
-            print(self.eye_left.origin)
+            #print(self.eye_left.origin)
             x = self.eye_left.origin[0] + self.eye_left.pupil.x
             y = self.eye_left.origin[1] + self.eye_left.pupil.y
             return (x, y)
@@ -119,6 +121,92 @@ class GazeTracking(object):
             blinking_ratio = (self.eye_left.blinking + self.eye_right.blinking) / 2
             return blinking_ratio > 3.8
 
+
+    def get_head_pose(self):
+        """
+        return image_points and
+        Returns head pose angles (yaw, pitch, roll) in degrees.
+        Returns None if no face is detected.
+        """
+
+        if self.frame is None:
+            return None
+
+        gray = cv2.cvtColor(self.frame, cv2.COLOR_BGR2GRAY)
+        faces = self._face_detector(gray)
+
+        if len(faces) == 0:
+            return None
+
+        face = faces[0]
+        landmarks = self._predictor(gray, face)
+
+        # --- 2D image points (from dlib landmarks) ---
+        image_points = np.array([
+            (landmarks.part(30).x, landmarks.part(30).y),  # Nose tip
+            (landmarks.part(8).x,  landmarks.part(8).y),   # Chin
+            (landmarks.part(36).x, landmarks.part(36).y),  # Left eye corner
+            (landmarks.part(45).x, landmarks.part(45).y),  # Right eye corner
+            (landmarks.part(48).x, landmarks.part(48).y),  # Left mouth corner
+            (landmarks.part(54).x, landmarks.part(54).y)   # Right mouth corner
+        ], dtype="double")
+
+        # --- 3D model points (generic face model) ---
+        model_points = np.array([
+            (0.0, 0.0, 0.0),            # Nose tip
+            (0.0, -330.0, -65.0),       # Chin
+            (-225.0, 170.0, -135.0),    # Left eye
+            (225.0, 170.0, -135.0),     # Right eye
+            (-150.0, -150.0, -125.0),   # Left mouth
+            (150.0, -150.0, -125.0)     # Right mouth
+        ])
+
+        # --- Camera matrix (approximation or calibrated) ---
+        h, w = self.frame.shape[:2]
+        focal_length = w
+        center = (w / 2, h / 2)
+
+        camera_matrix = np.array([
+            [focal_length, 0, center[0]],
+            [0, focal_length, center[1]],
+            [0, 0, 1]
+        ], dtype="double")
+
+        dist_coeffs = np.zeros((4, 1))
+
+        success, rotation_vector, translation_vector = cv2.solvePnP(
+            model_points,
+            image_points,
+            camera_matrix,
+            dist_coeffs,
+            flags=cv2.SOLVEPNP_ITERATIVE
+        )
+
+        if not success:
+            return None
+
+        # --- Convert rotation vector to Euler angles ---
+        rotation_matrix, _ = cv2.Rodrigues(rotation_vector)
+
+        sy = (rotation_matrix[0, 0] ** 2 + rotation_matrix[1, 0] ** 2) ** 0.5
+        singular = sy < 1e-6
+
+        if not singular:
+            pitch = math.atan2(rotation_matrix[2, 1], rotation_matrix[2, 2])
+            yaw   = math.atan2(-rotation_matrix[2, 0], sy)
+            roll  = math.atan2(rotation_matrix[1, 0], rotation_matrix[0, 0])
+        else:
+            pitch = math.atan2(-rotation_matrix[1, 2], rotation_matrix[1, 1])
+            yaw   = math.atan2(-rotation_matrix[2, 0], sy)
+            roll  = 0
+
+        yaw = yaw * 180.0 / 3.141592653589793
+        
+        #print(np.degrees(yaw))
+        return yaw, image_points
+        
+    
+    
     def annotated_frame(self):
         """Returns the main frame with pupils highlighted"""
         frame = self.frame.copy()
@@ -132,14 +220,22 @@ class GazeTracking(object):
             cv2.line(frame, (x_right - 5, y_right), (x_right + 5, y_right), color)
             cv2.line(frame, (x_right, y_right - 5), (x_right, y_right + 5), color)
 
-            # tracer une flèche du centre des deux pupilles vers le point de regard
-            cx, cy = (x_left + x_right) // 2, (y_left + y_right) // 2
-            hr = self.horizontal_ratio()
-            vr = self.vertical_ratio()
-            if hr is not None and vr is not None:
-                tx = int(frame.shape[1] * hr)
-                ty = int(frame.shape[0] * vr)
-                cv2.arrowedLine(frame, (cx, cy), (tx, ty), (255, 0, 0), 2, tipLength=0.2)
+            #Ajouter en texte, le ratio horizontal 
+            cv2.putText(frame, f"Horizontal ratio: {self.horizontal_ratio():.2f}", (10, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 0), 2)
+            
+            #ajouer en texte le yaw de la tete
+            
+        head_pose = self.get_head_pose()
+        if head_pose is not None:
+            cv2.putText(frame, f"Head yaw: {head_pose[0]:.2f}", (10, 60),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 0), 2)
+            
+            #afficher tous les contours détecté de la face
+            pts = head_pose[1]
+
+            for (x, y) in pts:
+                cv2.circle(frame, (int(x), int(y)), 4, (0, 0, 255), -1)
 
         return frame
 
