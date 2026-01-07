@@ -1,11 +1,13 @@
 {
     "python.analysis.extraPaths": [
         "/repo/preprocessing/lib/python3.12/site-packages",
-        "/opt/ros/jazzy/lib/python3.12/site-packages"
+        "/opt/ros/jazzy/lib/python3.12/site-packages",
+        "./ws/src/vehicle_utils"
     ],
     // Autocomplete from ros python packages
     "python.autoComplete.extraPaths": [
         "/repo/install/preprocessing/lib/python3.12/site-packages",
-        "/opt/ros/jazzy/lib/python3.12/site-packages"
+        "/opt/ros/jazzy/lib/python3.12/site-packages",
+        "./ws/src/vehicle_utils"
     ]
 }

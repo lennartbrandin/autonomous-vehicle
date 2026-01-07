@@ -22,9 +22,12 @@ RUN apt update && apt install -y wget fish eza
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 # SY27 deps
-RUN wget -O /etc/apt/keyrings/hdsvehint.gpg https://vehint.hds.utc.fr/hdsvehint.gpg
-RUN echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/hdsvehint.gpg] https://vehint.hds.utc.fr/rosdep/ noble main" | tee /etc/apt/sources.list.d/hds.list
-RUN echo "yaml https://vehint.hds.utc.fr/rosdep/jazzy.yaml" | tee /etc/ros/rosdep/sources.list.d/30-hdsbase.list
+RUN wget --no-check-certificate -O /etc/apt/keyrings/hdsvehint.gpg https://vehint.hds.utc.fr/hdsvehint.gpg && \
+    wget --no-check-certificate -O /jazzy.yaml https://vehint.hds.utc.fr/rosdep/jazzy.yaml && \
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/hdsvehint.gpg] https://vehint.hds.utc.fr/rosdep/ noble main" > /etc/apt/sources.list.d/hds.list && \
+    echo "yaml file:///jazzy.yaml" > /etc/ros/rosdep/sources.list.d/30-hdsbase.list && \
+    printf 'Acquire::https::vehint.hds.utc.fr::Verify-Peer "false";\nAcquire::https::vehint.hds.utc.fr::Verify-Host "false";\n' > /etc/apt/apt.conf.d/broken-vehint-certificate
+
 RUN apt update
 RUN apt install -y ros-jazzy-foxglove-bridge
 RUN apt install -y ros-jazzy-novatel-oem7-msgs ros-jazzy-can-zoe-interfaces

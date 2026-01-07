@@ -6,11 +6,12 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "scikit-learn>=1.8.0",
-    "dlib==19.24.4",
+  # "dlib==19.24.4",
     "numpy==1.26.4",
     "opencv-python==4.10.0.82",
     "setuptools==78.1.1",
     "matplotlib>=3.0",
+    "vehicle_utils",
 ]
 
 [dependency-groups]
@@ -18,3 +19,5 @@ dev = [
     "dvc[s3]>=3.64.1",
 ]
 
+[tool.uv.sources]
+vehicle_utils = { path = "ws/src/vehicle_utils", editable = true }
