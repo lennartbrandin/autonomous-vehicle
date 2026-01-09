@@ -8,6 +8,8 @@ from vehicle_utils.wrappers import time_func
 import numpy as np
 from scipy.spatial import cKDTree
 from tentacle_visualizer import TentacleVisualizer
+from can_zoe_interfaces.msg import Kinematics
+
 
 
 class TentaclesPublisherNode(Node):
@@ -15,18 +17,18 @@ class TentaclesPublisherNode(Node):
         super().__init__('tentacles_publisher')
 
         # --- Params ---
-        self.speed = 3.0
+        self.speed = 3.0 #default (m/s)
         self.time_horizon = 5.0
         self.box_width = 3.0
         self.corridor_half_width = self.box_width / 2.0
-        self.latest_gaze_direction = -1
-        self.gaze_gain = 0.05
+        self.latest_gaze_direction = 0 # center by default
+        self.gaze_bonus_map = {-1: -1.0, 0: 0.0, 1: 1.0} # -1 (left), 0 (center), 1 (right)
 
         # Temporal smoothing
         self.previous_tentacle_idx = None
         self.previous_angle = 0.0
-        self.hysteresis_bonus = 0.2
-        self.angle_smoothing_factor = 0.7
+        self.hysteresis_bonus = 0.4
+        self.angle_smoothing_factor = 0.8
 
         # Truncation bounds
         self.truncate_bounds = ((1.0, 25.0), (-15.0, 15.0))
@@ -46,7 +48,8 @@ class TentaclesPublisherNode(Node):
         )
 
         # --- Topics: publishers ---
-        self.angle_pub = self.create_publisher(Float32, '/angle', 10)
+        self.angle_pub = self.create_publisher(Float32, '/angle', 10) #Smoothed best angle (rad)
+        self.stop_pub = self.create_publisher(Int32, '/stop_nav', 10) #If 1, the car should stop
 
         # --- Topics: subscribers ---
         self.truncate_sub = self.create_subscription(
@@ -61,6 +64,12 @@ class TentaclesPublisherNode(Node):
             self.gaze_direction_callback,
             10,
         )
+        self.kinematics_sub = self.create_subscription(
+            Kinematics,
+            "/vehicle/kinematics",
+            self.kinematics_callback,
+            qos_policy,
+        )
 
     # --- Subscriber callbacks ---
 
@@ -68,18 +77,23 @@ class TentaclesPublisherNode(Node):
         """Store the latest gaze direction from /fake_gaze."""
         self.latest_gaze_direction = msg.data
         self.get_logger().debug(f'Received gaze direction: {msg.data}')
+        
+    def kinematics_callback(self, msg):
+        """Update vehicle speed from kinematics."""
+        self.speed = msg.longitudinal_speed
+        self.get_logger().debug(f'Updated speed: {self.speed:.2f} m/s')
 
     @time_func
     def truncate_zone_callback(self, msg):
-        """Handle LiDAR callback: ingest points, compute costs, publish outputs."""
+        """Handle LiDAR callback: ingest points, compute scores, publish outputs."""
         points = self._read_truncate_points(msg)
         self.get_logger().debug(f'Received {points.shape[0]} points')
 
-        costs, best_idx = self._compute_tentacle_costs(points)
+        scores, best_idx, is_fork = self._compute_tentacle_scores(points)
         angle = self._publish_angle(best_idx)
 
-        self.visualizer.publish(self.trajectories, best_idx, self.latest_gaze_direction, angle)
-        self.get_logger().info(f'Costs: {[f"{c:.2f}" for c in costs]} | Best: {best_idx} | Angle: {angle:.2f}°')
+        self.visualizer.publish(self.trajectories, best_idx, self.latest_gaze_direction, angle, is_fork=is_fork)
+        self.get_logger().info(f'scores: {[f"{c:.2f}" for c in scores]} | Best: {best_idx} | Angle: {angle:.2f}°')
 
     # --- Publisher helper ---
 
@@ -96,6 +110,16 @@ class TentaclesPublisherNode(Node):
         self.get_logger().debug(f'Target: {target_angle:.2f}° | Smoothed: {smoothed_angle:.2f}°')
         return smoothed_angle
 
+    def publish_stop(self, scores, best_tentacle_index):
+        """Publish stop signal if no good enough tentacle is found."""
+        score_best = scores[best_tentacle_index]
+        stop_msg = Int32()
+        if score_best <= 10.0:
+            stop_msg.data = 1
+            self.get_logger().warn('No valid tentacle found, publishing stop signal.')
+        else:
+            stop_msg.data = 0
+        self.stop_pub.publish(stop_msg)
     # --- Processing helpers ---
 
     def _read_truncate_points(self, msg):
@@ -162,34 +186,38 @@ class TentaclesPublisherNode(Node):
         return int(np.count_nonzero(points_in_corridor))
 
     @time_func
-    def _compute_tentacle_costs(self, point_cloud):
+    def _compute_tentacle_scores(self, point_cloud):
         kdtree = cKDTree(point_cloud[:, :2])
         denom = max(1, self.speed * self.time_horizon)
+       
+        gaze_bonus_mult = self.gaze_bonus_map.get(int(self.latest_gaze_direction), 0.0)
 
-        gaze_bonus_map = {-1: -1, 0: 0.0, 1: 1}
-        gaze_bonus_mult = gaze_bonus_map[self.latest_gaze_direction]
-
-        costs = []
+        scores = np.empty(len(self.trajectories), dtype=float)
         for i, trajectory in enumerate(self.trajectories):
-            raw_cost = self._count_points_in_corridor(trajectory, point_cloud, kdtree=kdtree)
-            cost = (raw_cost / denom)
-            costs.append(cost)
+            raw_score = self._count_points_in_corridor(trajectory, point_cloud, kdtree=kdtree)
+            scores[i] = raw_score / denom
 
-        best_tentacle_index = int(np.argmax(costs))
-        costs_array = np.array(costs)
-        second_best_index = int(np.argsort(costs_array)[-2])
-        cost_difference = abs(costs[best_tentacle_index] - costs[second_best_index])
-        is_fork = cost_difference < 10.0 and abs(best_tentacle_index - second_best_index) >= 4
+        best_tentacle_index = int(np.argmax(scores))
+        
+        # check la présence d'une bifurcation
+        second_best_index = int(np.argsort(scores)[-2]) # renvoit le 2e plus gros score
+        score_difference = abs(scores[best_tentacle_index] - scores[second_best_index])
+        # Check if tentacles point in significantly different directions
+        angle_best = self.tentacles_angles[best_tentacle_index]
+        angle_second = self.tentacles_angles[second_best_index]
+        angle_difference = abs(angle_best - angle_second)
+        is_fork = (score_difference < 1.0 and angle_difference >= 3.0)  # Similar scores but different angles
 
-        if is_fork and self.latest_gaze_direction != 0:
-            for i in range(len(costs)):
-                gaze_bonus = self.tentacles_angles[i] * gaze_bonus_mult
-                costs[i] -= self.gaze_gain * gaze_bonus
-            best_tentacle_index = int(np.argmax(costs))
-            self.get_logger().debug(f'Fork detected (diff={cost_difference:.2f}). Gaze bonus applied.')
+        if is_fork:
+            print("Bifurcation détectée, application du bonus de regard.")
+            for i in range(len(scores)):
+                gaze_bonus = 20 * gaze_bonus_mult # facteur à régler
+                scores[i] += gaze_bonus # negative score if wrong direction
+            best_tentacle_index = int(np.argmax(scores))
+            self.get_logger().debug(f'Fork detected (diff={score_difference:.2f}). Gaze bonus applied.')
 
         self.previous_tentacle_idx = best_tentacle_index
-        return costs, best_tentacle_index
+        return scores, best_tentacle_index, is_fork
 
 
 if __name__ == '__main__':

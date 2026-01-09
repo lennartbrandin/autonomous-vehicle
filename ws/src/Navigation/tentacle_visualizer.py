@@ -14,7 +14,7 @@ class TentacleVisualizer:
         self.speed = speed
         self.time_horizon = time_horizon
 
-    def publish(self, trajectories, best_idx, gaze_dir, smoothed_angle=None):
+    def publish(self, trajectories, best_idx, gaze_dir, smoothed_angle=None, is_fork=False):
         marker_array = MarkerArray()
         marker_id = 0
         timestamp = self.node.get_clock().now().to_msg()
@@ -31,7 +31,7 @@ class TentacleVisualizer:
             markers, marker_id = self._create_corridor_markers(trajectories[best_idx], timestamp, marker_id)
             marker_array.markers.extend(markers)
 
-        markers, marker_id = self._create_info_marker(best_idx, gaze_dir, smoothed_angle, timestamp, marker_id)
+        markers, marker_id = self._create_info_marker(best_idx, gaze_dir, smoothed_angle, is_fork, timestamp, marker_id)
         marker_array.markers.extend(markers)
 
         self.pub.publish(marker_array)
@@ -148,13 +148,15 @@ class TentacleVisualizer:
         normals = np.column_stack([-tangents_norm[:, 1], tangents_norm[:, 0]])
         return normals
 
-    def _create_info_marker(self, best_idx, gaze_dir, smoothed_angle, timestamp, marker_id):
+    def _create_info_marker(self, best_idx, gaze_dir, smoothed_angle, is_fork, timestamp, marker_id):
         marker = self._create_marker_header("gaze_info", marker_id, timestamp)
         marker.type = Marker.TEXT_VIEW_FACING
         marker.pose.position = Point(x=5.0, y=5.0, z=2.0)
         marker.scale.z = 0.5
-        marker.color = ColorRGBA(r=1.0, g=1.0, b=1.0, a=1.0)
+        # Color highlight when fork is detected
+        marker.color = ColorRGBA(r=1.0, g=0.6 if is_fork else 1.0, b=0.6 if is_fork else 1.0, a=1.0)
         dir_str = {-1: 'Left', 0: 'Center', 1: 'Right', 2: 'Unknown'}.get(gaze_dir, 'Unknown')
         angle_str = f" | Smoothed: {smoothed_angle:.2f}°" if smoothed_angle is not None else ""
-        marker.text = f"Gaze: {dir_str} | Best: {best_idx}{angle_str}"
+        fork_str = " | Fork: YES" if is_fork else " | Fork: no"
+        marker.text = f"Gaze: {dir_str} | Best: {best_idx}{angle_str}{fork_str}"
         return [marker], marker_id + 1
