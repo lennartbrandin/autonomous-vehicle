@@ -17,17 +17,20 @@ class TentaclesPublisherNode(Node):
         super().__init__('tentacles_publisher')
 
         # --- Params ---
-        self.speed = 3.0 #default (m/s)
-        self.time_horizon = 5.0
+        self.speed = 3.0  # Default speed (m/s) - will be updated from kinematics
+        self.time_horizon = 3.0
         self.box_width = 3.0
         self.corridor_half_width = self.box_width / 2.0
         self.latest_gaze_direction = 0 # center by default
         self.gaze_bonus_map = {-1: -1.0, 0: 0.0, 1: 1.0} # -1 (left), 0 (center), 1 (right)
 
+        # Track last speed used for trajectory computation
+        self.last_trajectory_speed = None
+
         # Temporal smoothing
         self.previous_tentacle_idx = None
         self.previous_angle = 0.0
-        self.hysteresis_bonus = 0.4
+        self.hysteresis_bonus = 0.5
         self.angle_smoothing_factor = 0.8
 
         # Truncation bounds
@@ -35,7 +38,7 @@ class TentaclesPublisherNode(Node):
 
         # Precompute
         self.tentacles_angles = self._create_tentacle_angles()
-        self.trajectories = self._compute_tentacle_trajectories()
+        self.trajectories = None  # Will be computed when speed is known
 
         # Visualization
         self.visualizer = TentacleVisualizer(self, self.corridor_half_width, self.speed, self.time_horizon)
@@ -79,13 +82,25 @@ class TentaclesPublisherNode(Node):
         self.get_logger().debug(f'Received gaze direction: {msg.data}')
         
     def kinematics_callback(self, msg):
-        """Update vehicle speed from kinematics."""
-        self.speed = msg.longitudinal_speed
-        self.get_logger().debug(f'Updated speed: {self.speed:.2f} m/s')
-
+        """Update vehicle speed from kinematics and recompute trajectories."""
+        new_speed = max(2.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
+        
+        # Recompute trajectories if speed changed significantly OR if trajectories don't exist
+        if self.trajectories is None or abs(new_speed - self.speed) > 0.1:
+            self.speed = new_speed
+            self.trajectories = self._compute_tentacle_trajectories()
+            self.last_trajectory_speed = self.speed
+            self.visualizer.speed = self.speed
+            self.visualizer.time_horizon = self.time_horizon
+            self.get_logger().debug(f'Speed updated to {self.speed:.2f} m/s, trajectories recomputed')
+        
     @time_func
     def truncate_zone_callback(self, msg):
         """Handle LiDAR callback: ingest points, compute scores, publish outputs."""
+        # Ensure trajectories are initialized
+        if self.trajectories is None:
+            self.trajectories = self._compute_tentacle_trajectories()
+        
         points = self._read_truncate_points(msg)
         self.get_logger().debug(f'Received {points.shape[0]} points')
 
@@ -206,7 +221,7 @@ class TentaclesPublisherNode(Node):
         angle_best = self.tentacles_angles[best_tentacle_index]
         angle_second = self.tentacles_angles[second_best_index]
         angle_difference = abs(angle_best - angle_second)
-        is_fork = (score_difference < 1.0 and angle_difference >= 3.0)  # Similar scores but different angles
+        is_fork = (score_difference < 3.0 and angle_difference >= 3.0)  # Similar scores but different angles
 
         if is_fork:
             print("Bifurcation détectée, application du bonus de regard.")
