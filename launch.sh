@@ -30,13 +30,12 @@ echo "[+] Starting truncate_zone.py..."
 python3 ws/src/preprocessing/preprocessing/truncate_zone.py &
 PIDS+=("$!")
 
-echo "[+] Starting fake_gaze.py..."
-python3 ws/src/Navigation/fake_gaze.py &
-PIDS+=("$!")
-
 echo "[+] Starting tentacules.py..."
 python3 ws/src/Navigation/tentacules.py &
 PIDS+=("$!")
+
+echo "[+] Starting fake_gaze.py..."
+python3 ws/src/Navigation/fake_gaze.py
 
 echo "\n[✓] All processes started. Press Ctrl-C to stop."
 wait
