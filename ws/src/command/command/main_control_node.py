@@ -14,7 +14,7 @@ class Main_control(Node):
 
 		# subscribers
 		self.IsWatching = self.create_subscription(Bool, '/InnerPerception_IsWatching', self.longi_callback, 10)
-		self.NavLine = self.create_subscription(Float64, '/angle', self.lateral_callback, 10)
+		self.NavLine = self.create_subscription(Float32, '/angle', self.lateral_callback, 10)
 		self.kinematics = self.create_subscription(Kinematics, '/vehicle/kinematics', self.kinematics_callback, 10)
 
 		# publishers
