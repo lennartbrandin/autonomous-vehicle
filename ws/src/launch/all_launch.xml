@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <node pkg="command" exec="main_node" name="command" output="screen"/>
+  <node pkg="preprocessing" exec="truncate_zone_node" name ="truncate_zone" output="screen"/>
+
+  <!-- play the bag-->
+  <node pkg="rosbag2_transport" exec="play" name="normal_bag" output="screen" args="bags/sy27_normal/sy27_normal_0.mcap --loop" />
+
+
+  <include file="$(find-pkg-share foxglove_bridge)/foxglove_bridge_launch.xml" />
+  
+</launch>
+
+<!-- add tentacules-->
+<!-- add fake gaze ?-->
