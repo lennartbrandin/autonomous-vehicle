@@ -7,8 +7,9 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from vehicle_utils.wrappers import time_func
 import numpy as np
 from scipy.spatial import cKDTree
-from navigation_p.tentacle_visualizer import TentacleVisualizer
+from tentacle_visualizer import TentacleVisualizer
 from can_zoe_interfaces.msg import Kinematics
+import math
 
 
 
@@ -18,11 +19,14 @@ class TentaclesPublisherNode(Node):
 
         # --- Params ---
         self.speed = 3.0  # Default speed (m/s) - will be updated from kinematics
-        self.time_horizon = 3.0
+        self.time_horizon = 4.0
         self.box_width = 3.0
         self.corridor_half_width = self.box_width / 2.0
         self.latest_gaze_direction = 0 # center by default
-        self.gaze_bonus_map = {-1: -1.0, 0: 0.0, 1: 1.0} # -1 (left), 0 (center), 1 (right)
+        self.wheelbase = 2.588  # Wheelbase of the vehicle (m)
+        # Fork detection with temporal window
+        self.fork_detected_time = None  # Timestamp when fork was last detected
+        self.fork_duration = 2.0  # Duration to apply gaze bonus after fork detection (seconds)
 
         # Track last speed used for trajectory computation
         self.last_trajectory_speed = None
@@ -83,7 +87,7 @@ class TentaclesPublisherNode(Node):
         
     def kinematics_callback(self, msg):
         """Update vehicle speed from kinematics and recompute trajectories."""
-        new_speed = max(2.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
+        new_speed = max(4.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
         
         # Recompute trajectories if speed changed significantly OR if trajectories don't exist
         if self.trajectories is None or abs(new_speed - self.speed) > 0.1:
@@ -107,7 +111,7 @@ class TentaclesPublisherNode(Node):
         scores, best_idx, is_fork = self._compute_tentacle_scores(points)
         angle = self._publish_angle(best_idx)
 
-        self.visualizer.publish(self.trajectories, best_idx, self.latest_gaze_direction, angle, is_fork=is_fork)
+        self.visualizer.publish(self.trajectories, best_idx, self.latest_gaze_direction, angle, is_fork=is_fork, scores=scores)
         self.get_logger().info(f'scores: {[f"{c:.2f}" for c in scores]} | Best: {best_idx} | Angle: {angle:.2f}°')
 
     # --- Publisher helper ---
@@ -148,7 +152,7 @@ class TentaclesPublisherNode(Node):
         return pts[mask]
 
     def _create_tentacle_angles(self):
-        return [-10, -5, -3, -2, -1, 0.01, 1, 2, 3, 5, 10]
+        return np.linspace(-25.0, 25.0, num=25)
 
     def _compute_tentacle_trajectories(self):
         trajectories = []
@@ -160,7 +164,9 @@ class TentaclesPublisherNode(Node):
                 x_vals = self.speed * t_values
                 y_vals = np.zeros_like(t_values)
             else:
-                radius = 1.0 / np.deg2rad(angle)
+                 # Bicycle model: R = L / tan(δ)
+                steering_angle_rad = np.deg2rad(angle)
+                radius = self.wheelbase / np.tan(steering_angle_rad)
                 theta_values = (self.speed / radius) * t_values
                 x_vals = radius * np.sin(theta_values)
                 y_vals = radius * (1.0 - np.cos(theta_values))
@@ -205,37 +211,58 @@ class TentaclesPublisherNode(Node):
         kdtree = cKDTree(point_cloud[:, :2])
         denom = max(1, self.speed * self.time_horizon)
        
-        gaze_bonus_mult = self.gaze_bonus_map.get(int(self.latest_gaze_direction), 0.0)
-
+        # Compute raw scores
         scores = np.empty(len(self.trajectories), dtype=float)
         for i, trajectory in enumerate(self.trajectories):
             raw_score = self._count_points_in_corridor(trajectory, point_cloud, kdtree=kdtree)
             scores[i] = raw_score / denom
 
-        best_tentacle_index = int(np.argmax(scores))
-        
-        # check la présence d'une bifurcation
-        second_best_index = int(np.argsort(scores)[-2]) # renvoit le 2e plus gros score
-        score_difference = abs(scores[best_tentacle_index] - scores[second_best_index])
-        # Check if tentacles point in significantly different directions
-        angle_best = self.tentacles_angles[best_tentacle_index]
-        angle_second = self.tentacles_angles[second_best_index]
-        angle_difference = abs(angle_best - angle_second)
-        is_fork = (score_difference < 3.0 and angle_difference >= 3.0)  # Similar scores but different angles
+        # Detect forks on raw scores (before bonuses interfere)
+        top_two_indices = np.argsort(scores)[-2:]
+        score_difference = abs(scores[top_two_indices[1]] - scores[top_two_indices[0]])
+        angle_difference = abs(self.tentacles_angles[top_two_indices[1]] - self.tentacles_angles[top_two_indices[0]])
+        is_fork = (score_difference < 5.0 and angle_difference >= 3.0)
 
+        # Update fork detection timestamp
+        current_time = self.get_clock().now().nanoseconds / 1e9
         if is_fork:
-            print("Bifurcation détectée, application du bonus de regard.")
-            for i in range(len(scores)):
-                gaze_bonus = 20 * gaze_bonus_mult # facteur à régler
-                scores[i] += gaze_bonus # negative score if wrong direction
-            best_tentacle_index = int(np.argmax(scores))
-            self.get_logger().debug(f'Fork detected (diff={score_difference:.2f}). Gaze bonus applied.')
+            self.fork_detected_time = current_time
+            self.get_logger().debug(f'Fork detected (score_diff={score_difference:.2f}, angle_diff={angle_difference:.1f}°).')
+        
+        # Apply gaze bonus if within temporal window after fork detection
+        if self.fork_detected_time is not None:
+            time_since_fork = current_time - self.fork_detected_time
+            if time_since_fork <= self.fork_duration:
+                gaze_bonus = 5.0  # Moderate bonus to nudge decision without dominating
+                
+                # Create mask based on gaze direction
+                if self.latest_gaze_direction == -1:
+                    mask = self.tentacles_angles > 1  # Left (positive angles)
+                elif self.latest_gaze_direction == 1:
+                    mask = self.tentacles_angles < -1  # Right (negative angles)
+                else:
+                    # Center: middle 3 tentacles
+                    mask = np.abs(self.tentacles_angles) <= 1
+                
+                scores[mask] += gaze_bonus
+                self.get_logger().debug(f'Gaze bonus {gaze_bonus} applied to {np.sum(mask)} tentacles ({time_since_fork:.1f}s since fork).')
+            else:
+                self.fork_detected_time = None
 
+        # Apply hysteresis bonus: favor tentacles close to previous choice
+        if self.previous_tentacle_idx is not None:
+            index_distances = np.abs(np.arange(len(scores)) - self.previous_tentacle_idx)
+            proximity_bonuses = self.hysteresis_bonus * (len(scores) - index_distances)
+            scores += proximity_bonuses
+
+        # Final selection
+        best_tentacle_index = int(np.argmax(scores))
         self.previous_tentacle_idx = best_tentacle_index
+        
         return scores, best_tentacle_index, is_fork
 
 
-def main():
+if __name__ == '__main__':
     rclpy.init()
     tentacles_node = TentaclesPublisherNode()
     rclpy.spin(tentacles_node)
