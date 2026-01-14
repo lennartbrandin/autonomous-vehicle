@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "scikit-learn>=1.8.0",
-    # "dlib==19.24.4",
+    "dlib==19.24.4",
     "numpy==1.26.4",
     "opencv-python==4.10.0.82",
     "setuptools==78.1.1",
