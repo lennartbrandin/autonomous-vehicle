@@ -123,7 +123,7 @@ class Main_control(Node):
 		# msg contient juste un float qui comprend l'angle désiré des roues en degrés
 		calculated_angle = Float32()
 
-		angle = math.radians(msg.data)# convertir de degrés en radians
+		angle = msg.data # conversion de degrés en radians enlevée (faite dans tentacules)
 		angle_volant = angle * 15 # trouver l'angle au volant
 
 		# s'assurer que l'angle est dans le bon intervalle
