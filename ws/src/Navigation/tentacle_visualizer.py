@@ -14,13 +14,18 @@ class TentacleVisualizer:
         self.speed = speed
         self.time_horizon = time_horizon
 
-    def publish(self, trajectories, best_idx, gaze_dir, smoothed_angle=None, is_fork=False):
+    def publish(self, trajectories, best_idx, gaze_dir, smoothed_angle=None, is_fork=False, scores=None):
         marker_array = MarkerArray()
         marker_id = 0
         timestamp = self.node.get_clock().now().to_msg()
 
         markers, marker_id = self._create_tentacle_markers(trajectories, best_idx, timestamp, marker_id)
         marker_array.markers.extend(markers)
+        
+        # Add score labels for each tentacle
+        if scores is not None:
+            markers, marker_id = self._create_score_markers(trajectories, scores, best_idx, timestamp, marker_id)
+            marker_array.markers.extend(markers)
 
         # Visualize smoothed angle trajectory
         if smoothed_angle is not None:
@@ -147,6 +152,34 @@ class TentacleVisualizer:
 
         normals = np.column_stack([-tangents_norm[:, 1], tangents_norm[:, 0]])
         return normals
+
+    def _create_score_markers(self, trajectories, scores, best_idx, timestamp, marker_id):
+        """Create text markers displaying scores above each tentacle."""
+        markers = []
+        for i, (trajectory, score) in enumerate(zip(trajectories, scores)):
+            if len(trajectory) < 2:
+                continue
+            
+            # Position the text at ~40% along the tentacle
+            midpoint_idx = min(int(len(trajectory) * 0.4), len(trajectory) - 1)
+            position = trajectory[midpoint_idx]
+            
+            marker = self._create_marker_header("score_labels", marker_id, timestamp)
+            marker_id += 1
+            marker.type = Marker.TEXT_VIEW_FACING
+            marker.pose.position = Point(x=float(position[0]), y=float(position[1]), z=0.5)
+            marker.scale.z = 0.4  # Text size
+            
+            # Highlight best tentacle with green, others in gray
+            if i == best_idx:
+                marker.color = ColorRGBA(r=0.0, g=1.0, b=0.0, a=1.0)  # Green
+            else:
+                marker.color = ColorRGBA(r=0.7, g=0.7, b=0.7, a=0.8)  # Gray
+            
+            marker.text = f"{score:.1f}"
+            markers.append(marker)
+        
+        return markers, marker_id
 
     def _create_info_marker(self, best_idx, gaze_dir, smoothed_angle, is_fork, timestamp, marker_id):
         marker = self._create_marker_header("gaze_info", marker_id, timestamp)
