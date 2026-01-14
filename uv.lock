@@ -632,6 +632,12 @@ wheels = [
 ]
 
 [[package]]
+name = "dlib"
+version = "19.24.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/af/a4/226dbb659e913a4a149b35980e87e10050ea39a0dceac934e9e73cccbef1/dlib-19.24.4.tar.gz", hash = "sha256:f83dfdf6e85b91fc2b54ea5aad7932a5617cd61e9d13fc72055e22c7d9e264ff", size = 3256802, upload-time = "2024-04-03T23:33:43.863Z" }
+
+[[package]]
 name = "dpath"
 version = "2.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2017,6 +2023,7 @@ name = "repo"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "dlib" },
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "opencv-python" },
@@ -2032,6 +2039,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dlib", specifier = "==19.24.4" },
     { name = "matplotlib", specifier = ">=3.0" },
     { name = "numpy", specifier = "==1.26.4" },
     { name = "opencv-python", specifier = "==4.10.0.82" },
