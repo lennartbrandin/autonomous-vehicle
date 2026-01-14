@@ -5,6 +5,7 @@ from command.PID_controller import PIDController
 from rclpy.node import Node
 from std_msgs.msg import Float64, Float32, Bool
 from can_zoe_interfaces.msg import Kinematics
+from rcl_interfaces.msg import SetParametersResult
 # from custom_messagess.msg import Test
 
 
@@ -25,24 +26,27 @@ class Main_control(Node):
 		# variables
 		self.error = 0
 		self.speed = 0
-		self.target = 2.78
+		#self.target = 2.78
 		self.last_time = self.get_clock().now().nanoseconds
 
 		# Paramètres pour sliders
-		"""self.declare_parameter('Kp_accel', 1.0)
+		self.declare_parameter('Kp_accel', 1.0)
 		self.declare_parameter('Ki_accel', 0.5)
 		self.declare_parameter('Kp_brake', 0.5)
-		self.declare_parameter('Ki_brake', 0.2)"""
+		self.declare_parameter('Ki_brake', 0.2)
+		self.declare_parameter('Speed', 2.78)
 
 		# Callback pour suivi des changements de paramètres
-		#self.add_on_set_parameters_callback(self.param_callback)
+		self.add_on_set_parameters_callback(self.param_callback)
 
 		# PI controller
-		self.controller = PIDController(1, 1, self.target, 2.5, -2.5) #TODO regler les saturations et les gains
+		#self.controller = PIDController(1, 1, self.target, 2.5, -2.5) #TODO regler les saturations et les gains
+		
+		self.controller = PIDController(1, 1, 2.78, 2.5, -2.5)
 
 	def param_callback(self, params):
 		# changement des params par slider
-		return rclpy.parameter.SetParametersResult(successful=True)
+		return SetParametersResult(successful=True)
 
 	def acceleration_to_value(self, acceleration: float) -> float:
 		if acceleration < 0:
@@ -73,29 +77,32 @@ class Main_control(Node):
 		delta_time = (current_time - self.last_time) * 1e-9 # passer de nanosecondes en secondes 
 
 		self.speed = msg.longitudinal_speed
-		self.error = self.target - self.speed
+		#self.error = self.target - self.speed
+		self.error = self.get_parameter('Speed').value - self.speed
 
 		# msg_var.longitudinal_speed = self.speed
 		# msg_var.error = self.error
 		# msg_var.target_speed = self.target
 
 		# implémenter le slider pour trouver les meilleures valeurs
-		"""if (self.error >= 0):
+		if (self.error >= 0):
 			Kp = self.get_parameter('Kp_accel').value
 			Ki = self.get_parameter('Ki_accel').value
 		else:
 			Kp = self.get_parameter('Kp_brake').value
 			Ki = self.get_parameter('Ki_brake').value
+		
+		self.controller.set_target(self.get_parameter('Speed').value)
 			
-		self.controller.set_gains(Kp, Ki)"""
+		self.controller.set_gains(Kp, Ki)
 
-		if(self.error > 0):
+		"""if(self.error > 0):
 			# on met les gains pour accélérer
 			self.controller.set_gains(1, 1)
 
 		elif (self.error <= 0):
 			# les gains pour freiner
-			self.controller.set_gains(0.5, 0.5)
+			self.controller.set_gains(0.5, 0.5)"""
 
 		# calcul de l'accélération
 		acceleration = self.controller.compute_acceleration(self.speed, delta_time)
