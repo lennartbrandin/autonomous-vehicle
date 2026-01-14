@@ -18,7 +18,7 @@ class TentaclesPublisherNode(Node):
 
         # --- Params ---
         self.speed = 3.0  # Default speed (m/s) - will be updated from kinematics
-        self.time_horizon = 3.0
+        self.time_horizon = 4.0
         self.box_width = 3.0
         self.corridor_half_width = self.box_width / 2.0
         self.latest_gaze_direction = 0 # center by default
@@ -83,7 +83,7 @@ class TentaclesPublisherNode(Node):
         
     def kinematics_callback(self, msg):
         """Update vehicle speed from kinematics and recompute trajectories."""
-        new_speed = max(2.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
+        new_speed = max(3.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
         
         # Recompute trajectories if speed changed significantly OR if trajectories don't exist
         if self.trajectories is None or abs(new_speed - self.speed) > 0.1:
