@@ -1,223 +1,293 @@
-import csv
-import rclpy
-from rclpy.node import Node
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 
-from sensor_msgs.msg import CompressedImage
+import os
+import csv
+import time
+import math
+
 import cv2
 import numpy as np
-import time
-import matplotlib.pyplot as plt
-import os
-from geometry_msgs.msg import Point 
+import joblib
+
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import CompressedImage
+from geometry_msgs.msg import Point
+
 from gaze_tracking import GazeTracking
 
 
-class GazeNode(Node):
-
-    def __init__(self):
-        super().__init__("gaze_node")
-
-        self.gaze = GazeTracking()
-
-        self.subscription = self.create_subscription(
-            CompressedImage,
-            "/mako/image_color/compressed",
-            self.image_callback,
-            10
-        )
-        self.publisher=self.create_publisher(Point, "/gaze/point", 10)
-
-        self.get_logger().info("GazeNode lancé, en attente d'images caméra…")
-
-
-    def image_callback(self, msg: CompressedImage):
-        # --- Décompression de l'image ---
-        np_arr = np.frombuffer(msg.data, np.uint8)
-        frame = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-
-        if frame is None:
-            self.get_logger().warn("Image reçue mais frame vide")
-            return
-        
-        
-
-        # --- Analyse GazeTracking ---
-
-        self.gaze.refresh(frame)
-        
-        analyse(self.gaze)
-
-        left_pupil = self.gaze.pupil_left_coords()
-        right_pupil = self.gaze.pupil_right_coords()
-
-        cv2.putText(
-            frame, f"Left pupil:  {left_pupil}",
-            (90, 130), cv2.FONT_HERSHEY_DUPLEX, 0.9, (147, 58, 31), 1
-        )
-        cv2.putText(
-            frame, f"Right pupil: {right_pupil}",
-            (90, 165), cv2.FONT_HERSHEY_DUPLEX, 0.9, (147, 58, 31), 1
-        )
-
-        # --- Affichage ---
-        cv2.waitKey(1)
-
-#à faire une seule fois au début
-TRAIN_FILE = "train_data.csv"
-
-# Créer le fichier avec en-tête s'il n'existe pas
-if not os.path.exists(TRAIN_FILE):
-    with open(TRAIN_FILE, mode="w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["pupil_h_ratio", "head_yaw", "label"])
-
-
-#prendre le modèle et le scaler
-model = joblib.load("turn_classifier.pkl")
-scaler = joblib.load("scaler.pkl")
-
-#precise driver state est utilisé pour des retours plus détaillés sur l'état du conducteur
-#state 0: NORMAL et 1: (pas normal) pour l'usage principal dans notre projet
-
-
-class preciseDriverState:
+# =========================
+# Driver state (binaire + précis optionnel)
+# =========================
+class PreciseDriverState:
     NORMAL = 0
     DISTRACTED = 1
     TIRED = 2
     ASLEEP = 3
     LOOKING_AWAY = 4
 
-TIRE_THRESHOLD = 3.6   
-ASLEEP_THRESHOLD = 7.2 
+
+TIRE_THRESHOLD = 3.6
+ASLEEP_THRESHOLD = 7.2
 GAZE_SCORE_THRESHOLD = 8.6
 
-def classify_driver_state(blinkingfrequency, away_frequency):
-    state = 0 # NORMAL
-    preciseState = preciseDriverState.NORMAL
 
-    # Fatigue / somnolence (les yeux fermés)
-    if blinkingfrequency > TIRE_THRESHOLD:
-        preciseState = preciseDriverState.TIRED
-        state = 1 # pas NORMAL
-    if blinkingfrequency > ASLEEP_THRESHOLD:
-        preciseState= preciseDriverState.ASLEEP
-        state = 1 # pas NORMAL
+def classify_driver_state(blinking_hz: float, away_hz: float):
+    """
+    Retourne:
+      - state_bin: 0 = NORMAL, 1 = NOT_NORMAL
+      - state_precise: PreciseDriverState.*
+    """
+    state_bin = 0
+    state_precise = PreciseDriverState.NORMAL
 
-    # Regard hors route (il n'est pas concentré sur la route)
-    if away_frequency > GAZE_SCORE_THRESHOLD:
-        preciseState = preciseDriverState.LOOKING_AWAY
-        state = 1 # pas NORMAL
+    if blinking_hz > TIRE_THRESHOLD:
+        state_precise = PreciseDriverState.TIRED
+        state_bin = 1
+    if blinking_hz > ASLEEP_THRESHOLD:
+        state_precise = PreciseDriverState.ASLEEP
+        state_bin = 1
 
-    return state
+    if away_hz > GAZE_SCORE_THRESHOLD:
+        state_precise = PreciseDriverState.LOOKING_AWAY
+        state_bin = 1
+
+    return state_bin, state_precise
+
+
+# =========================
+# Turn classifier (LogReg) helpers
+# =========================
+def predict_turn(model, scaler, pupil_h_ratio: float, head_yaw: float, threshold: float = 0.5):
+    X = np.array([[pupil_h_ratio, head_yaw]], dtype=np.float32)
+    X_scaled = scaler.transform(X)
+    prob = float(model.predict_proba(X_scaled)[0][1])
+    label = int(prob >= threshold)
+    return label, prob
+
+
+# =========================
+# Optional: training CSV writer
+# =========================
+TRAIN_FILE = "train_data.csv"
+
+
+def ensure_train_file():
+    if not os.path.exists(TRAIN_FILE):
+        with open(TRAIN_FILE, mode="w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["pupil_h_ratio", "head_yaw", "label"])
+
 
 def write_training_sample(h, y, label):
-    with open("train_data.csv", mode="a", newline="") as f:
+    with open(TRAIN_FILE, mode="a", newline="") as f:
         writer = csv.writer(f)
         writer.writerow([h, y, label])
 
-def predict_turn(pupil_h_ratio, head_yaw):
-    X = np.array([[pupil_h_ratio, head_yaw]])
-    X_scaled = scaler.transform(X)
-    prob = model.predict_proba(X_scaled)[0][1]
-    label = int(prob > 0.5)
-    return label, prob
 
-blinking_frequency = 0
-away_frequency = 0
-time_window = 5.0
+# =========================
+# ROS2 Node
+# =========================
+class GazeNode(Node):
+    """
+    Publie un geometry_msgs/Point sur /gaze/point :
+      - x = driver_state binaire (0 normal, 1 pas normal)
+      - y = intention de tourner (0 non, 1 oui)
+      - z = probabilité (optionnel, ici prob du classifieur)
+    """
 
-times = []
-h_values = []
-y_values = []
-h_values_noisy = []
-y_values_noisy = []
-decision = 0
-decisions_buffer = []
-start_time = last_time = time.time()
-alpha = 0.4  # coefficient de lissage
-state = 0
+    def __init__(self):
+        super().__init__("gaze_node")
+
+        self.gaze = GazeTracking()
+
+        # Sub / Pub
+        self.subscription = self.create_subscription(
+            CompressedImage,
+            "/mako/image_color/compressed",
+            self.image_callback,
+            10,
+        )
+        self.publisher = self.create_publisher(Point, "/gaze/point", 10)
+
+        # Load model + scaler
+        self.model = joblib.load("turn_classifier.pkl")
+        self.scaler = joblib.load("scaler.pkl")
+
+        # Driver state counters
+        self.blinking_count = 0
+        self.away_count = 0
+        self.time_window = 5.0
+        self.last_state_time = time.time()
+        self.state_bin = 0
+        self.state_precise = PreciseDriverState.NORMAL
+
+        # Filtering (IIR low-pass / EMA)
+        self.alpha = 0.4
+        self.h_prev = None
+        self.y_prev = None
+
+        # Turn decision smoothing (optionnel)
+        self.use_temporal_turn_decision = True
+        self.turn_buffer = []
+        self.turn_window = 60  # ~60 frames si ~30 FPS => ~2s
+        self.turn_min_ones = 45  # ex: 45/60 frames positives
+
+        self.start_time = time.time()
+
+        self.get_logger().info("GazeNode lancé, en attente d'images caméra…")
+
+    def image_callback(self, msg: CompressedImage):
+        # --- Décompression de l'image ---
+        np_arr = np.frombuffer(msg.data, np.uint8)
+        frame = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+        if frame is None:
+            self.get_logger().warn("Image reçue mais frame vide")
+            return
+
+        # --- Analyse GazeTracking ---
+        self.gaze.refresh(frame)
+
+        # Met à jour état + décision tourner, puis publie
+        state_bin, turn_label, turn_prob, annotated = self.analyse_and_annotate(frame)
+
+        # Publish Point: x=state, y=turn, z=prob
+        pt = Point()
+        pt.x = float(state_bin)
+        pt.y = float(turn_label)
+        pt.z = float(turn_prob)
+        self.publisher.publish(pt)
+
+        # --- Affichage ---
+        cv2.imshow("Driving monitoring", annotated)
+        cv2.waitKey(1)
+
+    def analyse_and_annotate(self, frame):
+        """
+        Retourne:
+          state_bin (0/1), turn_label (0/1), turn_prob, annotated_frame
+        """
+        t = time.time() - self.start_time
+
+        # ---- Update blink / away counters ----
+        if self.gaze.is_blinking():
+            self.blinking_count += 1
+        if not self.gaze.is_center():
+            self.away_count += 1
+
+        # ---- Update driver state every time_window ----
+        now = time.time()
+        if now - self.last_state_time >= self.time_window:
+            blinking_hz = self.blinking_count / self.time_window
+            away_hz = self.away_count / self.time_window
+
+            self.state_bin, self.state_precise = classify_driver_state(blinking_hz, away_hz)
+
+            self.get_logger().info(
+                f"time={t:.2f}s blink={blinking_hz:.2f}Hz away={away_hz:.2f}Hz "
+                f"state_bin={self.state_bin} state_precise={self.state_precise}"
+            )
+
+            self.blinking_count = 0
+            self.away_count = 0
+            self.last_state_time = now
+
+        # ---- Read features ----
+        h = self.gaze.horizontal_ratio()
+        head_pose = self.gaze.get_head_pose()  # ton get_head_pose() retourne dict yaw/pitch/roll
+        yaw = None
+        if head_pose is not None :
+            yaw = head_pose[0]
+
+        # Fallbacks si None
+        if h is None:
+            h = self.h_prev if self.h_prev is not None else 0.5
+        if yaw is None:
+            yaw = self.y_prev if self.y_prev is not None else 0.0
+
+        # ---- Low-pass IIR (EMA) ----
+        if self.h_prev is None:
+            self.h_prev = h
+        if self.y_prev is None:
+            self.y_prev = yaw
+
+        h_f = self.alpha * self.h_prev + (1.0 - self.alpha) * h
+        y_f = self.alpha * self.y_prev + (1.0 - self.alpha) * yaw
+
+        self.h_prev = h_f
+        self.y_prev = y_f
+
+        # ---- Predict turn intent ----
+        raw_label, prob = predict_turn(self.model, self.scaler, h_f, y_f, threshold=0.5)
+
+        if self.use_temporal_turn_decision:
+            self.turn_buffer.append(raw_label)
+            if len(self.turn_buffer) > self.turn_window:
+                self.turn_buffer = self.turn_buffer[-self.turn_window :]
+
+            # décision stable: majorité forte sur fenêtre
+            turn_label = 1 if (len(self.turn_buffer) == self.turn_window and
+                               sum(self.turn_buffer) >= self.turn_min_ones) else 0
+        else:
+            turn_label = raw_label
+
+        # ---- Build annotated frame ----
+        annotated = self.gaze.annotated_frame()  
+        if annotated is None:
+            annotated = frame.copy()
+
+        # Pupils coords (debug)
+        left_pupil = self.gaze.pupil_left_coords()
+        right_pupil = self.gaze.pupil_right_coords()
+
+        cv2.putText(
+            annotated, f"Left pupil: {left_pupil}", (10, 120),
+            cv2.FONT_HERSHEY_DUPLEX, 0.7, (147, 58, 31), 1
+        )
+        cv2.putText(
+            annotated, f"Right pupil: {right_pupil}", (10, 145),
+            cv2.FONT_HERSHEY_DUPLEX, 0.7, (147, 58, 31), 1
+        )
+
+        # Display filtered features
+        cv2.putText(
+            annotated, f"h_ratio(filt): {h_f:.3f}", (10, 30),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 0), 2
+        )
+        cv2.putText(
+            annotated, f"yaw(filt): {y_f:.2f}", (10, 60),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 0), 2
+        )
+
+        # Driver state text
+        state_bin_text = "NORMAL" if self.state_bin == 0 else "NOT_NORMAL"
+        cv2.putText(
+            annotated, f"Driver state: {state_bin_text} ({self.state_bin})", (10, 90),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2
+        )
+
+        # Turn intent text
+        turn_text = "TURN" if turn_label == 1 else "NO_TURN"
+        cv2.putText(
+            annotated, f"Turn intent: {turn_text} ({turn_label})  p={prob:.2f}", (10, 180),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2
+        )
+
+        return self.state_bin, turn_label, prob, annotated
+
 
 def main(args=None):
-    
-
     rclpy.init(args=args)
     node = GazeNode()
-    rclpy.spin(node)
-    node.destroy_node()
-    rclpy.shutdown()
-    cv2.destroyAllWindows()
+    try:
+        rclpy.spin(node)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+        cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":
     main()
-
-def analyse(gaze):
-    # Implémenter l'analyse du regard ici
-    # temps relatif
-    frame = gaze.annotated_frame()
-    t = time.time() - start_time
-
-    # mise à jour des fréquences toutes les secondes
-    if gaze.is_blinking():
-        blinking_frequency += 1
-    if not gaze.is_center():
-        away_frequency += 1
-    
-    #après un temps donné on appelle la fonction de classification et on réinitialise les compteurs
-    
-    if time.time() - last_time > time_window:
-        last_time = time.time()
-        state = classify_driver_state(blinking_frequency / time_window, away_frequency / time_window)
-        print(f"time: {t:.2f}s, blinking freq: {blinking_frequency / time_window:.2f} Hz, away freq: {away_frequency / time_window:.2f} Hz")    
-        print(f"Driver state: {state}") 
-        #print("Nombre de mésures "+ str(len(h_values)))
-        blinking_frequency = 0
-        away_frequency = 0
-
-    # ratio horizontal et vertical
-    
-    h = gaze.horizontal_ratio()
-    head_pose = gaze.get_head_pose()
-    #prendre la valeur précedente de yaw si None
-
-    y = head_pose[0] if head_pose is not None else (y_values[-1] if len(y_values) > 0 else 0.0)
-    times.append(t)
-
-    #prendre la valeur précédente de h si None
-    h = h if h is not None else (h_values[-1] if len(h_values) > 0 else 0.5)
-    h_values_noisy.append(h)
-    y_values_noisy.append(y)
-
-    # lissage (filtre passe-bas, alpha entre 0 et 1,RII plus adapté pour temps réel)
-    h = (alpha) * (h_values[-1] if len(h_values) > 0 else h) + (1-alpha) * h
-    y = (alpha) * (y_values[-1] if len(y_values) > 0 else y) + (1-alpha) * y
-    h_values.append(h) 
-    y_values.append(y) 
-
-    """  #--- Enregistrement des données pour apprentissage --- à faire seulement lors de la collecte de données
-    #mettre 1 si le conducteur tourne à droite, 0 sinon
-    write_training_sample(h, y, l=1)
-
-    """
-    #--- Prédiction de tournage à droite --- décommenté l'un ou l'autre des blocs selon l'usage voulu
-    
-    """label, prob = predict_turn(h, y)
-    
-
-    #si label = 1 pendant plus de seuil temps, mettre "decision" à 1 et afficher "Turning Right"
-    if label == 1 and len(decisions_buffer) > 600 and sum(decisions_buffer[-600:]) > 500:
-        decision = 1
-
-    decisions_buffer.append(decision)
-    """
-
-    # --- Affichage ---
-    state_names = ["NORMAL", "DISTRACTED"]
-    state_text = state_names[state]
-
-    cv2.putText(frame, f"State: {state_text}", (10, 150),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
-
-
-    cv2.imshow("Driving monitoring", frame)
-
