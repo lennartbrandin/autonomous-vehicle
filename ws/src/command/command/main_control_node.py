@@ -6,7 +6,7 @@ from rclpy.node import Node
 from std_msgs.msg import Float64, Float32, Bool
 from can_zoe_interfaces.msg import Kinematics
 from rcl_interfaces.msg import SetParametersResult
-# from custom_messagess.msg import Test
+from custome_messages.msg import Test
 
 
 class Main_control(Node):
@@ -21,7 +21,7 @@ class Main_control(Node):
 		# publishers
 		self.torque = self.create_publisher(Float32, '/mabx/torque_setpoint', 10)
 		self.angle = self.create_publisher(Float32, '/mabx/steering_angle_setpoint', 10)
-		# self.variables = self.create_publisher(Test, '/variables', 10)
+		self.variables = self.create_publisher(Test, '/variables', 10)
 
 		# variables
 		self.error = 0
@@ -70,7 +70,7 @@ class Main_control(Node):
 	def kinematics_callback(self, msg):
 		
 		message = Float32()
-		# msg_var = Test()
+		msg_var = Test()
 
 		# recuperer le temps pour le calcul du PI
 		current_time = self.get_clock().now().nanoseconds
@@ -80,9 +80,9 @@ class Main_control(Node):
 		#self.error = self.target - self.speed
 		self.error = self.get_parameter('Speed').value - self.speed
 
-		# msg_var.longitudinal_speed = self.speed
-		# msg_var.error = self.error
-		# msg_var.target_speed = self.target
+		msg_var.longitudinal_speed = self.speed
+		msg_var.error = self.error
+		msg_var.target_speed = self.get_parameter('Speed').value
 
 		# implémenter le slider pour trouver les meilleures valeurs
 		if (self.error >= 0):
@@ -106,14 +106,14 @@ class Main_control(Node):
 
 		# calcul de l'accélération
 		acceleration = self.controller.compute_acceleration(self.speed, delta_time)
-		# msg_var.acceleration = acceleration
+		msg_var.acceleration = acceleration
 
 		# convertir en valeur qui fait sens (entre -1000 et -400 ou 0 et 50)
 		acceleration = self.acceleration_to_value(acceleration)
-		# msg_var.converted_acceleration = acceleration
+		msg_var.converted_acceleration = acceleration
 		message.data = acceleration
 
-		# self.variables.publish(msg_var)
+		self.variables.publish(msg_var)
 
 		self.torque.publish(message)
 
