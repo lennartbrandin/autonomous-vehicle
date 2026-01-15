@@ -1,0 +1,6 @@
+outs:
+- md5: 193d1b2fce831277dfb0098089b56f05.dir
+  size: 1528143587
+  nfiles: 2
+  hash: md5
+  path: r_right_simulated
