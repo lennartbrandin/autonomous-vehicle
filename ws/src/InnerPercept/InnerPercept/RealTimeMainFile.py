@@ -71,6 +71,8 @@ def predict_turn(model, scaler, pupil_h_ratio: float, head_yaw: float, threshold
 # =========================
 # Optional: training CSV writer
 # =========================
+
+COLLECT_TRAINING = True
 TRAIN_FILE = "train_data.csv"
 
 
@@ -81,7 +83,8 @@ def ensure_train_file():
             writer.writerow(["pupil_h_ratio", "head_yaw", "label"])
 
 
-def write_training_sample(h, y, label):
+def fill_training_file(h, y, label):
+    ensure_train_file()
     with open(TRAIN_FILE, mode="a", newline="") as f:
         writer = csv.writer(f)
         writer.writerow([h, y, label])
@@ -106,7 +109,7 @@ class GazeNode(Node):
         # Sub / Pub
         self.subscription = self.create_subscription(
             CompressedImage,
-            "/mako/image_color/compressed",
+            "/mako/image_raw/compressed",
             self.image_callback,
             10,
         )
@@ -215,6 +218,9 @@ class GazeNode(Node):
 
         h_f = self.alpha * self.h_prev + (1.0 - self.alpha) * h
         y_f = self.alpha * self.y_prev + (1.0 - self.alpha) * yaw
+
+        if COLLECT_TRAINING:
+            fill_training_file(h_f, y_f, label=1)
 
         self.h_prev = h_f
         self.y_prev = y_f
