@@ -3,10 +3,14 @@ import numpy as np
 import math
 from command.PID_controller import PIDController
 from rclpy.node import Node
-from std_msgs.msg import Float64, Float32, Bool
+from std_msgs.msg import Float32, Bool
+from geometry_msgs.msg import Point
 from can_zoe_interfaces.msg import Kinematics
 from rcl_interfaces.msg import SetParametersResult
 from custome_messages.msg import Test
+# from custome_messages.msg import Test
+
+TARGET_SPEED = 2.78
 
 
 class Main_control(Node):
@@ -14,7 +18,7 @@ class Main_control(Node):
 		super().__init__('main_control_node')
 
 		# subscribers
-		self.IsWatching = self.create_subscription(Bool, '/InnerPerception_IsWatching', self.longi_callback, 10)
+		self.IsWatching = self.create_subscription(Point, '/gaze/point', self.attention_callback, 10)
 		self.NavLine = self.create_subscription(Float32, '/angle', self.lateral_callback, 10)
 		self.kinematics = self.create_subscription(Kinematics, '/vehicle/kinematics', self.kinematics_callback, 10)
 
@@ -26,15 +30,15 @@ class Main_control(Node):
 		# variables
 		self.error = 0
 		self.speed = 0
-		#self.target = 2.78
-		self.last_time = self.get_clock().now().nanoseconds
+		#self.target = TARGET_SPEED
+		self.last_time = 0
 
 		# Paramètres pour sliders
 		self.declare_parameter('Kp_accel', 1.0)
 		self.declare_parameter('Ki_accel', 1.0)
 		self.declare_parameter('Kp_brake', 0.5)
 		self.declare_parameter('Ki_brake', 0.2)
-		self.declare_parameter('Speed', 2.78)
+		self.declare_parameter('Speed', TARGET_SPEED)
 
 		# Callback pour suivi des changements de paramètres
 		self.add_on_set_parameters_callback(self.param_callback)
@@ -42,7 +46,7 @@ class Main_control(Node):
 		# PI controller
 		#self.controller = PIDController(1, 1, self.target, 2.5, -2.5) #TODO regler les saturations et les gains
 		
-		self.controller = PIDController(1, 1, 2.78, 2.5, -2.5)
+		self.controller = PIDController(1, 1, TARGET_SPEED, 2.5, -2.5)
 
 	def param_callback(self, params):
 		# changement des params par slider
@@ -58,11 +62,11 @@ class Main_control(Node):
 			
 		return float(np.clip(torque, -1000.0, 50.0))
 	
-	def longi_callback(self, msg):
-		if (msg.data == 1) :
+	def attention_callback(self, msg):
+		if (msg.x == 0) :
 			# si attentif, on met consigne à 2.78 (10 km/h)
-			self.target = 2.78
-		elif(msg.data == 0) :
+			self.target = TARGET_SPEED
+		elif(msg.x == 1) :
 			# pas attentif, on donne la consigne de s'arrêter
 			self.target = 0
 		self.controller.set_target(self.target)
@@ -73,6 +77,9 @@ class Main_control(Node):
 		msg_var = Test()
 
 		# recuperer le temps pour le calcul du PI
+		if (self.last_time == 0):
+			self.last_time = self.get_clock().now().nanoseconds
+
 		current_time = self.get_clock().now().nanoseconds
 		delta_time = (current_time - self.last_time) * 1e-9 # passer de nanosecondes en secondes 
 
