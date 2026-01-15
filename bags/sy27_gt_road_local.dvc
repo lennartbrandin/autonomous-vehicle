@@ -1,0 +1,6 @@
+outs:
+- md5: 27f2e906148a8ff1d207eaedcde73a3f.dir
+  size: 637438449
+  nfiles: 2
+  hash: md5
+  path: sy27_gt_road_local
