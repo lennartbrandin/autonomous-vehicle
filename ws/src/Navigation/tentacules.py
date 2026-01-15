@@ -152,7 +152,7 @@ class TentaclesPublisherNode(Node):
         return pts[mask]
 
     def _create_tentacle_angles(self):
-        return [-10, -5, -3, -2, -1, 0.01, 1, 2, 3, 5, 10]
+        return np.array([-10, -5, -3, -2, -1, 0.01, 1, 2, 3, 5, 10])
 
     def _compute_tentacle_trajectories(self):
         trajectories = []
@@ -209,11 +209,43 @@ class TentaclesPublisherNode(Node):
         kdtree = cKDTree(point_cloud[:, :2])
         denom = max(1, self.speed * self.time_horizon)
        
-    
+        # Compute raw scores
         scores = np.empty(len(self.trajectories), dtype=float)
         for i, trajectory in enumerate(self.trajectories):
             raw_score = self._count_points_in_corridor(trajectory, point_cloud, kdtree=kdtree)
             scores[i] = raw_score / denom
+
+        # Detect forks on raw scores (before bonuses interfere)
+        top_two_indices = np.argsort(scores)[-2:]
+        score_difference = abs(scores[top_two_indices[1]] - scores[top_two_indices[0]])
+        angle_difference = abs(self.tentacles_angles[top_two_indices[1]] - self.tentacles_angles[top_two_indices[0]])
+        is_fork = (score_difference < 5.0 and angle_difference >= 3.0)
+
+        # Update fork detection timestamp
+        current_time = self.get_clock().now().nanoseconds / 1e9
+        if is_fork:
+            self.fork_detected_time = current_time
+            self.get_logger().debug(f'Fork detected (score_diff={score_difference:.2f}, angle_diff={angle_difference:.1f}°).')
+        
+        # Apply gaze bonus if within temporal window after fork detection
+        if self.fork_detected_time is not None:
+            time_since_fork = current_time - self.fork_detected_time
+            if time_since_fork <= self.fork_duration:
+                gaze_bonus = 5.0  # Moderate bonus to nudge decision without dominating
+                
+                # Create mask based on gaze direction
+                if self.latest_gaze_direction == -1:
+                    mask = self.tentacles_angles > 1  # Left (positive angles)
+                elif self.latest_gaze_direction == 1:
+                    mask = self.tentacles_angles < -1  # Right (negative angles)
+                else:
+                    # Center: middle 3 tentacles
+                    mask = np.abs(self.tentacles_angles) <= 1
+                
+                scores[mask] += gaze_bonus
+                self.get_logger().debug(f'Gaze bonus {gaze_bonus} applied to {np.sum(mask)} tentacles ({time_since_fork:.1f}s since fork).')
+            else:
+                self.fork_detected_time = None
 
         # Apply hysteresis bonus: favor tentacles close to previous choice
         if self.previous_tentacle_idx is not None:
@@ -221,57 +253,10 @@ class TentaclesPublisherNode(Node):
             proximity_bonuses = self.hysteresis_bonus * (len(scores) - index_distances)
             scores += proximity_bonuses
 
+        # Final selection
         best_tentacle_index = int(np.argmax(scores))
-        
-        # check la présence d'une bifurcation
-        second_best_index = int(np.argsort(scores)[-2]) # renvoit le 2e plus gros score
-        score_difference = abs(scores[best_tentacle_index] - scores[second_best_index])
-        # Check if tentacles point in significantly different directions
-        angle_best = self.tentacles_angles[best_tentacle_index]
-        angle_second = self.tentacles_angles[second_best_index]
-        angle_difference = abs(angle_best - angle_second)
-        is_fork = (score_difference < 5.0 and angle_difference >= 3.0)  # Similar scores but different angles
-
-        # Update fork detection timestamp
-        current_time = self.get_clock().now().nanoseconds / 1e9  # Convert to seconds
-        if is_fork:
-            self.fork_detected_time = current_time
-            print("Bifurcation détectée, activation du bonus de regard pour 2 secondes.")
-            self.get_logger().debug(f'Fork detected (diff={score_difference:.2f}).')
-        
-        # Apply gaze bonus if within temporal window after fork detection
-        if self.fork_detected_time is not None:
-            time_since_fork = current_time - self.fork_detected_time
-            if time_since_fork <= self.fork_duration:
-                print(f"Application du bonus de regard ({time_since_fork:.1f}s depuis la détection).")
-              
-                gaze_bonus = 200  # grosse valeur arbitraire
-                
-                # Create mask based on gaze direction
-                tentacle_angles_array = np.array(self.tentacles_angles)
-                
-                if self.latest_gaze_direction == -1:
-                    # Bonus aux tentacules positifs (gauche)
-                    masque = tentacle_angles_array > 1
-                elif self.latest_gaze_direction == 1:
-                    # Bonus aux tentacules négatifs (droite)
-                    masque = tentacle_angles_array < -1
-                else:
-                    # Bonus aux 3 tentacules du milieu (indices 4, 5, 6 pour [-1, 0.01, 1])
-                    masque = np.zeros(len(self.tentacles_angles), dtype=bool)
-                    middle_start = len(self.tentacles_angles) // 2 - 1
-                    masque[middle_start:middle_start + 3] = True
-                
-                # Apply bonus only to selected tentacles
-                scores[masque] += gaze_bonus
-                
-                best_tentacle_index = int(np.argmax(scores))
-                self.get_logger().debug(f'Gaze bonus applied to {np.sum(masque)} tentacles ({time_since_fork:.2f}s since fork).')
-            else:
-                # Reset fork detection after duration has passed
-                self.fork_detected_time = None
-
         self.previous_tentacle_idx = best_tentacle_index
+        
         return scores, best_tentacle_index, is_fork
 
 
