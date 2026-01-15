@@ -275,13 +275,13 @@ class GazeNode(Node):
         )
 
         # Turn intent text
-        turn_text = "TURN" if turn_label == 1 else "NO_TURN"
+        turn_text = "TURN" if raw_label == 1 else "NO_TURN"
         cv2.putText(
             annotated, f"Turn intent: {turn_text} ({turn_label})  p={prob:.2f}", (10, 180),
             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2
         )
 
-        return self.state_bin, turn_label, prob, annotated
+        return self.state_bin, raw_label, prob, annotated // surement à modifier 
 
 
 def main(args=None):
