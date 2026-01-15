@@ -31,7 +31,7 @@ class Main_control(Node):
 
 		# Paramètres pour sliders
 		self.declare_parameter('Kp_accel', 1.0)
-		self.declare_parameter('Ki_accel', 0.5)
+		self.declare_parameter('Ki_accel', 1.0)
 		self.declare_parameter('Kp_brake', 0.5)
 		self.declare_parameter('Ki_brake', 0.2)
 		self.declare_parameter('Speed', 2.78)
