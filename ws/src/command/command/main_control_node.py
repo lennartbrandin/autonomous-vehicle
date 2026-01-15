@@ -3,7 +3,7 @@ import numpy as np
 import math
 from command.PID_controller import PIDController
 from rclpy.node import Node
-from std_msgs.msg import Float32, Bool
+from std_msgs.msg import Float32, Int32
 from geometry_msgs.msg import Point
 from can_zoe_interfaces.msg import Kinematics
 from rcl_interfaces.msg import SetParametersResult
@@ -21,6 +21,7 @@ class Main_control(Node):
 		self.IsWatching = self.create_subscription(Point, '/gaze/point', self.attention_callback, 10)
 		self.NavLine = self.create_subscription(Float32, '/angle', self.lateral_callback, 10)
 		self.kinematics = self.create_subscription(Kinematics, '/vehicle/kinematics', self.kinematics_callback, 10)
+		self.emmergency_stop = self.creat_subscription(Int32, '/stop_nav', self.emmergency_stop_callback, 10)
 
 		# publishers
 		self.torque = self.create_publisher(Float32, '/mabx/torque_setpoint', 10)
@@ -32,6 +33,7 @@ class Main_control(Node):
 		self.speed = 0
 		#self.target = TARGET_SPEED
 		self.last_time = 0
+		self.stop = False
 
 		# Paramètres pour sliders
 		self.declare_parameter('Kp_accel', 1.0)
@@ -62,9 +64,18 @@ class Main_control(Node):
 			
 		return float(np.clip(torque, -1000.0, 50.0))
 	
+	def emmergency_stop_callback(self, msg):
+		# arret d'urgence
+		if(msg.data == 1):
+			self.target = 0
+			self.stop = True
+		# pas d'arrêt d'urgence
+		elif(msg.data == 0):
+			self.stop = False
+	
 	def attention_callback(self, msg):
-		if (msg.x == 0) :
-			# si attentif, on met consigne à 2.78 (10 km/h)
+		if (msg.x == 0  & self.stop == False) :
+			# attentif et pas d'arrêt d'urgence, la voiture avance
 			self.target = TARGET_SPEED
 		elif(msg.x == 1) :
 			# pas attentif, on donne la consigne de s'arrêter
