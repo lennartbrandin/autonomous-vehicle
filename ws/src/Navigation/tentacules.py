@@ -215,6 +215,12 @@ class TentaclesPublisherNode(Node):
             raw_score = self._count_points_in_corridor(trajectory, point_cloud, kdtree=kdtree)
             scores[i] = raw_score / denom
 
+        # Apply hysteresis bonus: favor tentacles close to previous choice
+        if self.previous_tentacle_idx is not None:
+            index_distances = np.abs(np.arange(len(scores)) - self.previous_tentacle_idx)
+            proximity_bonuses = self.hysteresis_bonus * (len(scores) - index_distances)
+            scores += proximity_bonuses
+
         best_tentacle_index = int(np.argmax(scores))
         
         # check la présence d'une bifurcation
