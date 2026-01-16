@@ -87,7 +87,7 @@ class TentaclesPublisherNode(Node):
         
     def kinematics_callback(self, msg):
         """Update vehicle speed from kinematics and recompute trajectories."""
-        new_speed = max(3.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
+        new_speed = max(5.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
         
         # Recompute trajectories if speed changed significantly OR if trajectories don't exist
         if self.trajectories is None or abs(new_speed - self.speed) > 0.1:

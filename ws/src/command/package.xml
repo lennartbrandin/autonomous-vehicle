@@ -8,7 +8,6 @@
   <license>TODO: License declaration</license>
 
   <depend>rcply</depend>
-  <depend>custom_messagess</depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
