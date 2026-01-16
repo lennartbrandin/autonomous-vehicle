@@ -1,0 +1,6 @@
+outs:
+- md5: b33965c6e0662c102c98978165943158.dir
+  size: 15933764
+  nfiles: 2
+  hash: md5
+  path: sy27_gt_grid_local

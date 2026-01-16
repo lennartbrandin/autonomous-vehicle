@@ -31,6 +31,7 @@ RUN wget --no-check-certificate -O /etc/apt/keyrings/hdsvehint.gpg https://vehin
 RUN apt update
 RUN apt install -y ros-jazzy-foxglove-bridge
 RUN apt install -y ros-jazzy-novatel-oem7-msgs ros-jazzy-can-zoe-interfaces
+RUN apt install -y ros-jazzy-grid-map-msgs
 
 USER $USERNAME
 RUN rosdep update
