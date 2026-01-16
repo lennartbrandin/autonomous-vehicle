@@ -152,7 +152,7 @@ class TentaclesPublisherNode(Node):
         return pts[mask]
 
     def _create_tentacle_angles(self):
-        return np.array([-10, -5, -3, -2, -1, 0.01, 1, 2, 3, 5, 10])
+        return np.linspace(-25.0, 25.0, num=25)
 
     def _compute_tentacle_trajectories(self):
         trajectories = []
