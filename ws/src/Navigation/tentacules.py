@@ -23,7 +23,7 @@ class TentaclesPublisherNode(Node):
         self.box_width = 3.0
         self.corridor_half_width = self.box_width / 2.0
         self.latest_gaze_direction = 0 # center by default
-        
+        self.wheelbase = 2.588  # Wheelbase of the vehicle (m)
         # Fork detection with temporal window
         self.fork_detected_time = None  # Timestamp when fork was last detected
         self.fork_duration = 2.0  # Duration to apply gaze bonus after fork detection (seconds)
@@ -87,7 +87,7 @@ class TentaclesPublisherNode(Node):
         
     def kinematics_callback(self, msg):
         """Update vehicle speed from kinematics and recompute trajectories."""
-        new_speed = max(5.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
+        new_speed = max(4.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
         
         # Recompute trajectories if speed changed significantly OR if trajectories don't exist
         if self.trajectories is None or abs(new_speed - self.speed) > 0.1:
@@ -164,7 +164,9 @@ class TentaclesPublisherNode(Node):
                 x_vals = self.speed * t_values
                 y_vals = np.zeros_like(t_values)
             else:
-                radius = 1.0 / np.deg2rad(angle)
+                 # Bicycle model: R = L / tan(δ)
+                steering_angle_rad = np.deg2rad(angle)
+                radius = self.wheelbase / np.tan(steering_angle_rad)
                 theta_values = (self.speed / radius) * t_values
                 x_vals = radius * np.sin(theta_values)
                 y_vals = radius * (1.0 - np.cos(theta_values))
