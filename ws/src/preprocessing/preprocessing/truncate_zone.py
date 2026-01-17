@@ -10,6 +10,7 @@ from geometry_msgs.msg import Vector3, Point
 
 from vehicle_utils.wrappers import time_func
 from vehicle_utils.pointcloud2 import read_lidar_fields, publish_pointcloud
+from rcl_interfaces.msg import SetParametersResult
 
 
 class FilterPointCloud(Node):
@@ -79,7 +80,7 @@ class FilterPointCloud(Node):
 
 class GroundPlane(Node):
     """Find ground plane with RANSAC
-    subscribe to /truncate_zone/LiDAR/around (Truncated PointCloud2)
+    subscribe to /truncate_zone/LiDAR/ground_low_intensity (Truncated PointCloud2)
     publish to /truncate_zone/LiDAR/ground_plane (PointCloud2)
     publish to /truncate_zone/LiDAR/ground_plane/plane (Marker)
     """
@@ -87,6 +88,14 @@ class GroundPlane(Node):
     def __init__(self):
         super().__init__("GroundPlane")
         self.log = self.get_logger()
+
+        # RANSAC random subsampling step size (only every `step` points are used)
+        self.step = int(self.declare_parameter("step", 100).value)
+        # `threshold` is the z-error threshold to keep points as ground (float)
+        self.threshold = float(self.declare_parameter("threshold", 0.3).value) # Meters
+
+        # Register parameter update callback to validate runtime changes
+        self.add_on_set_parameters_callback(self._on_set_parameters)
 
         qos_policy = QoSProfile(
             reliability=ReliabilityPolicy.BEST_EFFORT,  # Matches standard LiDAR output
@@ -105,6 +114,23 @@ class GroundPlane(Node):
         )
         self.ransac = RANSACRegressor(residual_threshold=0.5)
 
+    def _on_set_parameters(self, params):
+        for param in params:
+            if param.name == "step":
+                try:
+                    val = int(param.value)
+                    if val < 1:
+                        raise ValueError("step must be >= 1")
+                    self.step = val
+                except Exception:
+                    return SetParametersResult(successful=False, reason="'step' must be integer >= 1")
+            elif param.name == "threshold":
+                try:
+                    self.threshold = float(param.value)
+                except Exception:
+                    return SetParametersResult(successful=False, reason="'threshold' must be a float")
+        return SetParametersResult(successful=True)
+
     @time_func
     def listener_callback(self, msg: PointCloud2):
         points = read_lidar_fields(msg)
@@ -113,16 +139,20 @@ class GroundPlane(Node):
         # Find ground plane
         XY = np.vstack((points["x"], points["y"])).T
         Z = points["z"]
-        step = 100  # Decrease number of points for RANSAC fitting
-        self.ransac.fit(XY[::step], Z[::step])
+        try:
+            # Decrease number of points for RANSAC fitting
+            self.ransac.fit(XY[::self.step], Z[::self.step])
+        except ValueError as e:
+            self.log.warning(f"Not enough samples for step={self.step}: {e}")
+            # We could also ransac with smaller step, but the occurence is rather at step ~ 500
+            return
 
         # Calculate errors
         Z_pred = self.ransac.predict(XY)
 
         errors = np.abs(Z - Z_pred)
-        threshold = 0.3  # Meters
-
-        truncate_mask = errors < threshold
+        # Keep points close to predicted ground plane
+        truncate_mask = errors < self.threshold
         truncate_points = points[truncate_mask]
 
         publish_pointcloud(self.pub_ground, msg.header, truncate_points)
