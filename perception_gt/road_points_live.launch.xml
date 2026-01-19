@@ -1,0 +1,97 @@
+<?xml version="1.0"?>
+<?xml-model href="https://hds_vehint.gitlab.utc.fr/infrastructure/config/ros_launch_2-0-0.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+
+<launch version="1.0.0">
+    <arg name="maps_path" description="Where to find maps file" />
+    <group>
+        <push-ros-namespace namespace="span" />
+        <node pkg="hds_standardizer_components" exec="standardizer_span" name="standardizer">
+            <remap from="inspvax" to="/novatel/oem7/inspvax" />
+            <remap from="corrimu" to="/novatel/oem7/corrimu" />
+        </node>
+        <include file="$(find-pkg-share transform_components)/launch/geo2xyz.launch.xml">
+            <arg name="location" value="compiegne" />
+        </include>
+    </group>
+
+    <!-- Group is necessary otherwise the default value of config_path leaks into preprocess -->
+    <group>
+        <include file="$(find-pkg-share zoe_state_publisher)/launch/zoe_state_publisher.launch.xml">
+            <arg name="name" value="zoegrey" />
+            <arg name="topic_odom" value="/span/odom" />
+        </include>
+    </group>
+
+    <include file="$(find-pkg-share map_components)/launch/map_server.launch.xml">
+        <arg name="topic_fetch" value="/span/odom" />
+        <arg name="location" value="compiegne_new" />
+        <arg name="path_map" value="$(var maps_path)" />
+    </include>
+
+    <node pkg="lidar_components" exec="filter_cylindrical"
+        name="lidar_filter_cylinder">
+        <remap from="input" to="points" />
+        <remap from="inliers" to="prefiltered" />
+        <remap from="outliers" to="_null" />
+        <param name="min_radius" value="1.5" />
+        <param name="max_height" value="0.5" />
+    </node>
+
+    <!-- Transform point cloud in the common local frame (base) -->
+    <node pkg="lidar_components" exec="transformer_static" name="lidar_transformer_static">
+        <remap from="input" to="prefiltered" />
+        <remap from="output" to="local" />
+        <!-- <extra_arg name="use_intra_process_comms" value="true" /> -->
+    </node>
+
+    <node pkg="lidar_components" exec="undistorter" name="lidar_undistorter">
+        <remap from="input" to="local" />
+        <remap from="output" to="undistorded" />
+        <remap from="odom" to="/span/odom" />
+        <!-- <extra_arg name="use_intra_process_comms" value="true" /> -->
+    </node>
+
+    <!-- Transform point cloud in the global local frame (world) -->
+    <node pkg="lidar_components" exec="transformer_odom_pointcloud"
+        name="lidar_transformer_odom_pointcloud">
+        <remap from="input" to="undistorded" />
+        <remap from="output" to="global" />
+        <param name="topic_odom" value="/span/odom" />
+        <!-- <extra_arg name="use_intra_process_comms" value="true" /> -->
+    </node>
+
+    <node pkg="perception_components" exec="filter_points_road" name="filter_points_road">
+        <param name="radius" value="75.0" />
+        <remap from="input" to="global" />
+        <remap from="inliers" to="road" />
+        <remap from="outliers" to="nonroad" />
+        <remap from="odom" to="/span/odom" />
+    </node>
+
+    <node pkg="lidar_components" exec="transformer_odom_pointcloud" name="road_points_transformer">
+        <remap from="input" to="road" />
+        <remap from="output" to="road_base" />
+        <remap from="odom" to="/span/odom" />
+        <param name="reverse" value="true" />
+    </node>
+    <node pkg="lidar_components" exec="transformer_static" name="road_transformer_static">
+        <remap from="input" to="road_base" />
+        <remap from="output" to="road_local" />
+        <param name="target_frame" value="pandora" />
+    </node>
+
+    <node pkg="lidar_components" exec="transformer_odom_pointcloud"
+        name="nonroad_points_transformer">
+        <remap from="input" to="nonroad" />
+        <remap from="output" to="nonroad_base" />
+        <remap from="odom" to="/span/odom" />
+        <param name="reverse" value="true" />
+    </node>
+    <node pkg="lidar_components" exec="transformer_static" name="nonroad_transformer_static">
+        <remap from="input" to="nonroad_base" />
+        <remap from="output" to="nonroad_local" />
+        <param name="target_frame" value="pandora" />
+    </node>
+</launch>
+
+<!-- launch-prefix="xterm -e gdb -ex run -args" -->

@@ -1,0 +1,6 @@
+outs:
+- md5: 11913a85af24a09c32e9684fe691ae68
+  size: 62170087
+  isexec: true
+  hash: md5
+  path: compiegne_new.osm

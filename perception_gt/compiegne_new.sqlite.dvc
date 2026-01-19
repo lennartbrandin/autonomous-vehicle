@@ -1,0 +1,6 @@
+outs:
+- md5: 7d9b84cdb856db5eb29fdef12b9db911
+  size: 8484864
+  isexec: true
+  hash: md5
+  path: compiegne_new.sqlite
