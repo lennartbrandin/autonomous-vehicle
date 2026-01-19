@@ -40,15 +40,12 @@ class Main_control(Node):
 		self.declare_parameter('Ki_accel', 1.0)
 		self.declare_parameter('Kp_brake', 0.5)
 		self.declare_parameter('Ki_brake', 0.2)
-		self.declare_parameter('Speed', TARGET_SPEED)
 
 		# Callback pour suivi des changements de paramètres
 		self.add_on_set_parameters_callback(self.param_callback)
 
 		# PI controller
-		#self.controller = PIDController(1, 1, self.target, 2.5, -2.5) #TODO regler les saturations et les gains
-		
-		self.controller = PIDController(1, 1, TARGET_SPEED, 2.5, -2.5)
+		self.controller = PIDController(1, 1, self.target, 2.5, -2.5) #TODO regler les saturations et les gains
 
 	def param_callback(self, params):
 		# changement des params
@@ -95,13 +92,12 @@ class Main_control(Node):
 
 		self.speed = msg.longitudinal_speed
 		self.error = self.target - self.speed
-		#self.error = self.get_parameter('Speed').value - self.speed
 
 		msg_var.longitudinal_speed = self.speed
 		msg_var.error = self.error
 		msg_var.target_speed = self.get_parameter('Speed').value
 
-		# implémenter le slider pour trouver les meilleures valeurs
+		# changer les valeurs de Kp et Ki depuis foxglove
 		if (self.error >= 0):
 			Kp = self.get_parameter('Kp_accel').value
 			Ki = self.get_parameter('Ki_accel').value
@@ -109,7 +105,6 @@ class Main_control(Node):
 			Kp = self.get_parameter('Kp_brake').value
 			Ki = self.get_parameter('Ki_brake').value
 		
-		#self.controller.set_target(self.get_parameter('Speed').value)
 		self.controller.set_target(self.target)
 			
 		self.controller.set_gains(Kp, Ki)
