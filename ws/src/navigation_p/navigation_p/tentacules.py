@@ -21,7 +21,8 @@ class TentaclesPublisherNode(Node):
         super().__init__('tentacles_publisher')
 
         # --- Params ---
-        self.speed = 3.0  # Default speed (m/s) - will be updated from kinematics
+        self.speed = 3.5  # Default speed (m/s) - will be updated from kinematics
+        self.min_speed = 3.5  # minimum speed to avoid blind/degenerate trajectories
         self.time_horizon = 4.0
         self.box_width = 3.0
         self.corridor_half_width = self.box_width / 2.0
@@ -29,7 +30,7 @@ class TentaclesPublisherNode(Node):
         self.wheelbase = 2.588  # Wheelbase of the vehicle (m)
 
         # ROS2 parameter for shared wheelbase
-        self.declare_parameter('wheelbase', 2.588)
+        self.wheelbase = float(self.declare_parameter('wheelbase', 2.588).value)
         # Fork detection with temporal window
         self.fork_detected_time = None  # Timestamp when fork was last detected
         self.fork_duration = 2.0  # Duration to apply gaze bonus after fork detection (seconds)
@@ -96,7 +97,7 @@ class TentaclesPublisherNode(Node):
         
     def kinematics_callback(self, msg):
         """Update vehicle speed from kinematics and recompute trajectories."""
-        new_speed = max(4.0, msg.longitudinal_speed + 0.01)  # No zero speed (creates bug)
+        new_speed = max(self.min_speed, msg.longitudinal_speed + 0.01)  # enforce min speed to avoid blind trajectories
         
         # Recompute trajectories if speed changed significantly OR if trajectories don't exist
         if self.trajectories is None or abs(new_speed - self.speed) > 0.1:
@@ -140,9 +141,12 @@ class TentaclesPublisherNode(Node):
 
     def publish_stop(self, scores, best_tentacle_index):
         """Publish stop signal if no good enough tentacle is found."""
+        # scores are normalized by denom in _compute_tentacle_scores; convert back to raw count
         score_best = scores[best_tentacle_index]
+        denom = max(1, self.speed * self.time_horizon)
+        raw_best = score_best * denom
         stop_msg = Int32()
-        if score_best <= 10.0:
+        if raw_best <= 10.0:
             stop_msg.data = 1
             self.get_logger().warn('No valid tentacle found, publishing stop signal.')
         else:
@@ -249,8 +253,13 @@ class TentaclesPublisherNode(Node):
 
         # Apply hysteresis bonus: favor tentacles close to previous choice
         if self.previous_tentacle_idx is not None:
-            index_distances = np.abs(np.arange(len(scores)) - self.previous_tentacle_idx)
-            proximity_bonuses = self.hysteresis_bonus * (len(scores) - index_distances)
+            n = len(scores)
+            index_distances = np.abs(np.arange(n) - self.previous_tentacle_idx)
+            if n > 1:
+                proximity_factor = 1.0 - (index_distances / (n - 1))
+            else:
+                proximity_factor = np.ones_like(index_distances)
+            proximity_bonuses = self.hysteresis_bonus * proximity_factor
             scores += proximity_bonuses
 
         # Final selection
