@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
 import os
@@ -15,7 +14,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import CompressedImage
 from geometry_msgs.msg import Point
 
-from gaze_tracking import GazeTracking
+from InnerPercept.gaze_tracking.gaze_tracking import GazeTracking
 
 
 # =========================
@@ -281,7 +280,7 @@ class GazeNode(Node):
             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2
         )
 
-        return self.state_bin, raw_label, prob, annotated // surement à modifier 
+        return self.state_bin, raw_label, prob, annotated # surement à modifier 
 
 
 def main(args=None):

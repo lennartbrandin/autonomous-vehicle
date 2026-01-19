@@ -13,7 +13,7 @@ from can_zoe_interfaces.msg import Kinematics
 from vehicle_utils.wrappers import time_func
 from vehicle_utils.trajectory import compute_trajectory
 
-from tentacle_visualizer import TentacleVisualizer
+from navigation_p.tentacle_visualizer import TentacleVisualizer
 
 
 class TentaclesPublisherNode(Node):
@@ -304,7 +304,7 @@ class TentaclesPublisherNode(Node):
         return SetParametersResult(successful=True)
 
 
-if __name__ == '__main__':
+def main():
     rclpy.init()
     tentacles_node = TentaclesPublisherNode()
     rclpy.spin(tentacles_node)
