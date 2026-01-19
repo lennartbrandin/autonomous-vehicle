@@ -1,0 +1,6 @@
+outs:
+- md5: 85acc3e4e8f59ff1bb8ab82abfbdb8f9.dir
+  size: 11728121761
+  nfiles: 2
+  hash: md5
+  path: rall
