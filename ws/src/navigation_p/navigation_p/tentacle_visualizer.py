@@ -2,17 +2,19 @@ import numpy as np
 from visualization_msgs.msg import Marker, MarkerArray
 from geometry_msgs.msg import Point
 from std_msgs.msg import ColorRGBA
+from vehicle_utils.trajectory import compute_trajectory
 
 
 class TentacleVisualizer:
     """Build and publish RViz markers for tentacles and metadata."""
 
-    def __init__(self, node, corridor_half_width, speed, time_horizon):
+    def __init__(self, node, corridor_half_width, speed, time_horizon, wheelbase):
         self.node = node
         self.pub = node.create_publisher(MarkerArray, '/tentacles_visualization', 10)
         self.corridor_half_width = corridor_half_width
         self.speed = speed
         self.time_horizon = time_horizon
+        self.wheelbase = wheelbase
 
     def publish(self, trajectories, best_idx, gaze_dir, smoothed_angle=None, is_fork=False, scores=None):
         marker_array = MarkerArray()
@@ -66,22 +68,9 @@ class TentacleVisualizer:
     def _create_smoothed_trajectory_marker(self, angle_deg, timestamp, marker_id):
         """Create a prominent marker showing the smoothed commanded trajectory."""
         markers = []
-        
-        # Generate trajectory for the smoothed angle
-        num_steps = int(self.time_horizon * self.speed * 2)
-        t_values = np.arange(num_steps) / 10.0
-        
-        if abs(angle_deg) <= 1e-6:
-            x_vals = self.speed * t_values
-            y_vals = np.zeros_like(t_values)
-        else:
-            radius = 1.0 / np.deg2rad(angle_deg)
-            theta_values = (self.speed / radius) * t_values
-            x_vals = radius * np.sin(theta_values)
-            y_vals = radius * (1.0 - np.cos(theta_values))
-        
-        trajectory = np.column_stack((x_vals, y_vals))
-        
+        # Generate trajectory using shared bicycle-model utility
+        trajectory = compute_trajectory(angle_deg, self.speed, self.time_horizon, self.wheelbase)
+
         # Create thick, cyan-colored line for smoothed trajectory
         marker = self._create_marker_header("smoothed_trajectory", marker_id, timestamp)
         marker_id += 1

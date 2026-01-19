@@ -1,16 +1,19 @@
+import numpy as np
+from scipy.spatial import cKDTree
+
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32, Int32
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2 as pc2
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
-from vehicle_utils.wrappers import time_func
-import numpy as np
-from scipy.spatial import cKDTree
-from tentacle_visualizer import TentacleVisualizer
+from rcl_interfaces.msg import SetParametersResult
 from can_zoe_interfaces.msg import Kinematics
-import math
 
+from vehicle_utils.wrappers import time_func
+from vehicle_utils.trajectory import compute_trajectory
+
+from tentacle_visualizer import TentacleVisualizer
 
 
 class TentaclesPublisherNode(Node):
@@ -24,6 +27,9 @@ class TentaclesPublisherNode(Node):
         self.corridor_half_width = self.box_width / 2.0
         self.latest_gaze_direction = 0 # center by default
         self.wheelbase = 2.588  # Wheelbase of the vehicle (m)
+
+        # ROS2 parameter for shared wheelbase
+        self.declare_parameter('wheelbase', 2.588)
         # Fork detection with temporal window
         self.fork_detected_time = None  # Timestamp when fork was last detected
         self.fork_duration = 2.0  # Duration to apply gaze bonus after fork detection (seconds)
@@ -45,7 +51,10 @@ class TentaclesPublisherNode(Node):
         self.trajectories = None  # Will be computed when speed is known
 
         # Visualization
-        self.visualizer = TentacleVisualizer(self, self.corridor_half_width, self.speed, self.time_horizon)
+        self.visualizer = TentacleVisualizer(self, self.corridor_half_width, self.speed, self.time_horizon, self.wheelbase)
+
+        # Parameter update callback to react to wheelbase changes
+        self.add_on_set_parameters_callback(self._on_parameter_update)
 
         # QoS
         qos_policy = QoSProfile(
@@ -156,21 +165,10 @@ class TentaclesPublisherNode(Node):
 
     def _compute_tentacle_trajectories(self):
         trajectories = []
-        num_steps = int(self.time_horizon * self.speed * 2)
-        t_values = np.arange(num_steps) / 10.0
+        # num_steps and internal time sampling handled inside compute_trajectory
 
         for angle in self.tentacles_angles:
-            if abs(angle) <= 1e-6:
-                x_vals = self.speed * t_values
-                y_vals = np.zeros_like(t_values)
-            else:
-                 # Bicycle model: R = L / tan(δ)
-                steering_angle_rad = np.deg2rad(angle)
-                radius = self.wheelbase / np.tan(steering_angle_rad)
-                theta_values = (self.speed / radius) * t_values
-                x_vals = radius * np.sin(theta_values)
-                y_vals = radius * (1.0 - np.cos(theta_values))
-            trajectory = np.column_stack((x_vals, y_vals))
+            trajectory = compute_trajectory(angle, self.speed, self.time_horizon, self.wheelbase)
             trajectories.append(trajectory)
 
         return trajectories
@@ -260,6 +258,20 @@ class TentaclesPublisherNode(Node):
         self.previous_tentacle_idx = best_tentacle_index
         
         return scores, best_tentacle_index, is_fork
+
+    def _on_parameter_update(self, params):
+        for p in params:
+            if p.name == 'wheelbase':
+                try:
+                    self.wheelbase = float(p.value)
+                    # update existing visualizer and recompute trajectories
+                    if self.visualizer is not None:
+                        self.visualizer.wheelbase = self.wheelbase
+                    self.trajectories = self._compute_tentacle_trajectories()
+                    self.get_logger().info(f'wheelbase parameter updated to {self.wheelbase:.3f} m')
+                except Exception:
+                    pass
+        return SetParametersResult(successful=True)
 
 
 if __name__ == '__main__':
