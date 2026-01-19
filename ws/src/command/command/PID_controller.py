@@ -24,8 +24,8 @@ class PIDController:
 
         u = P + I
         print("------------------")
-        print("Te : ", Te)
         print("error : ", error)
+        print("target : ", self.target)
         print("P : ", P)
         print("I : ", I)
         print("u : ", u)

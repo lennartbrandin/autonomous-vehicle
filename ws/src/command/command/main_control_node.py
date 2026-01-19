@@ -21,7 +21,7 @@ class Main_control(Node):
 		self.IsWatching = self.create_subscription(Point, '/gaze/point', self.attention_callback, 10)
 		self.NavLine = self.create_subscription(Float32, '/angle', self.lateral_callback, 10)
 		self.kinematics = self.create_subscription(Kinematics, '/vehicle/kinematics', self.kinematics_callback, 10)
-		self.emmergency_stop = self.creat_subscription(Int32, '/stop_nav', self.emmergency_stop_callback, 10)
+		self.emmergency_stop = self.create_subscription(Int32, '/stop_nav', self.emmergency_stop_callback, 10)
 
 		# publishers
 		self.torque = self.create_publisher(Float32, '/mabx/torque_setpoint', 10)
@@ -31,7 +31,7 @@ class Main_control(Node):
 		# variables
 		self.error = 0
 		self.speed = 0
-		#self.target = TARGET_SPEED
+		self.target = TARGET_SPEED
 		self.last_time = 0
 		self.stop = False
 
@@ -51,7 +51,7 @@ class Main_control(Node):
 		self.controller = PIDController(1, 1, TARGET_SPEED, 2.5, -2.5)
 
 	def param_callback(self, params):
-		# changement des params par slider
+		# changement des params
 		return SetParametersResult(successful=True)
 
 	def acceleration_to_value(self, acceleration: float) -> float:
@@ -80,7 +80,6 @@ class Main_control(Node):
 		elif(msg.x == 1) :
 			# pas attentif, on donne la consigne de s'arrêter
 			self.target = 0
-		self.controller.set_target(self.target)
 		
 	def kinematics_callback(self, msg):
 		
@@ -95,8 +94,8 @@ class Main_control(Node):
 		delta_time = (current_time - self.last_time) * 1e-9 # passer de nanosecondes en secondes 
 
 		self.speed = msg.longitudinal_speed
-		#self.error = self.target - self.speed
-		self.error = self.get_parameter('Speed').value - self.speed
+		self.error = self.target - self.speed
+		#self.error = self.get_parameter('Speed').value - self.speed
 
 		msg_var.longitudinal_speed = self.speed
 		msg_var.error = self.error
@@ -110,7 +109,8 @@ class Main_control(Node):
 			Kp = self.get_parameter('Kp_brake').value
 			Ki = self.get_parameter('Ki_brake').value
 		
-		self.controller.set_target(self.get_parameter('Speed').value)
+		#self.controller.set_target(self.get_parameter('Speed').value)
+		self.controller.set_target(self.target)
 			
 		self.controller.set_gains(Kp, Ki)
 
