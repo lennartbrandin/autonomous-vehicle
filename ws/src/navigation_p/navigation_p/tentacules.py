@@ -27,10 +27,14 @@ class TentaclesPublisherNode(Node):
         self.box_width = 3.0
         self.corridor_half_width = self.box_width / 2.0
         self.latest_gaze_direction = 0 # center by default
-        self.wheelbase = 2.588  # Wheelbase of the vehicle (m)
-
-        # ROS2 parameter for shared wheelbase
+        # ROS2 parameters (defaults) and read their values directly
         self.wheelbase = float(self.declare_parameter('wheelbase', 2.588).value)
+        self.min_speed = float(self.declare_parameter('min_speed', 3.5).value)
+        self.time_horizon = float(self.declare_parameter('time_horizon', float(self.time_horizon)).value)
+        self.angle_smoothing_factor = float(self.declare_parameter('angle_smoothing_factor', 0.8).value)
+
+        # enforce min speed
+        self.speed = max(self.speed, self.min_speed)
         # Fork detection with temporal window
         self.fork_detected_time = None  # Timestamp when fork was last detected
         self.fork_duration = 2.0  # Duration to apply gaze bonus after fork detection (seconds)
@@ -42,7 +46,6 @@ class TentaclesPublisherNode(Node):
         self.previous_tentacle_idx = None
         self.previous_angle = 0.0
         self.hysteresis_bonus = 0.5
-        self.angle_smoothing_factor = 0.8
 
         # Truncation bounds
         self.truncate_bounds = ((1.0, 25.0), (-15.0, 15.0))
@@ -270,16 +273,34 @@ class TentaclesPublisherNode(Node):
 
     def _on_parameter_update(self, params):
         for p in params:
-            if p.name == 'wheelbase':
-                try:
+            try:
+                if p.name == 'wheelbase':
                     self.wheelbase = float(p.value)
-                    # update existing visualizer and recompute trajectories
                     if self.visualizer is not None:
                         self.visualizer.wheelbase = self.wheelbase
                     self.trajectories = self._compute_tentacle_trajectories()
                     self.get_logger().info(f'wheelbase parameter updated to {self.wheelbase:.3f} m')
-                except Exception:
-                    pass
+
+                elif p.name == 'min_speed':
+                    self.min_speed = float(p.value)
+                    # ensure current speed respects min_speed
+                    if self.speed < self.min_speed:
+                        self.speed = float(self.min_speed)
+                        self.trajectories = self._compute_tentacle_trajectories()
+                    self.get_logger().info(f'min_speed parameter updated to {self.min_speed:.3f} m/s')
+
+                elif p.name == 'time_horizon':
+                    self.time_horizon = float(p.value)
+                    if self.visualizer is not None:
+                        self.visualizer.time_horizon = self.time_horizon
+                    self.trajectories = self._compute_tentacle_trajectories()
+                    self.get_logger().info(f'time_horizon updated to {self.time_horizon:.3f} s')
+
+                elif p.name == 'angle_smoothing_factor':
+                    self.angle_smoothing_factor = float(p.value)
+                    self.get_logger().info(f'angle_smoothing_factor updated to {self.angle_smoothing_factor:.3f}')
+            except Exception:
+                pass
         return SetParametersResult(successful=True)
 
 
