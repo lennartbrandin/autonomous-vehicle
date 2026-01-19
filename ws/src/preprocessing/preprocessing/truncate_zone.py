@@ -7,6 +7,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from sensor_msgs.msg import PointCloud2
 from visualization_msgs.msg import Marker
 from geometry_msgs.msg import Vector3, Point
+from std_msgs.msg import Float32
 
 from vehicle_utils.wrappers import time_func
 from vehicle_utils.pointcloud2 import read_lidar_fields, publish_pointcloud
@@ -35,32 +36,100 @@ class FilterPointCloud(Node):
         self.pub_box = self.create_publisher(
             Marker, f"/truncate_zone/LiDAR/{name}/box", 10
         )
+        # Publisher to expose the adaptive intensity threshold for monitoring
+        self.intensity_thr_pub = self.create_publisher(Float32, f"/truncate_zone/LiDAR/{name}/intensity_threshold", 10)
         self.create_timer(4, self.draw_box)
+
+        # Adaptive intensity threshold parameters (tunable via ROS params)
+        self.intensity_percentile = float(self.declare_parameter("intensity_percentile", 35.0).value)
+        self.intensity_smooth_alpha = float(self.declare_parameter("intensity_smooth_alpha", 0.2).value)
+        self.intensity_min = float(self.declare_parameter("intensity_min", float(intensity1)).value)
+        self.intensity_max = float(self.declare_parameter("intensity_max", float(intensity2)).value)
+        self._intensity_thr = None
+
+        # support runtime updates for intensity params
+        self.add_on_set_parameters_callback(self._on_set_parameters)
 
         self.get_logger().debug("Subscribed to /points")
 
+    @time_func
     def listener_callback(self, msg: PointCloud2):
         points = read_lidar_fields(msg)
-
         (x1, x2), (y1, y2), (z1, z2) = self.bounds
-        (intensity1, intensity2) = self.intensity_range
-        mask = (
+
+        # First do geometric truncation (no intensity) to compute a local intensity distribution
+        geom_mask = (
             (points["x"] >= x1)
             & (points["x"] <= x2)
             & (points["y"] >= y1)
             & (points["y"] <= y2)
             & (points["z"] >= z1)
             & (points["z"] <= z2)
-            & (points["intensity"] >= intensity1)
-            & (points["intensity"] <= intensity2)
         )
-        truncated_points = points[mask]
 
+        if not np.any(geom_mask):
+            # nothing in region
+            self.log.debug("No points in geometry-truncated region.")
+            return
+
+        # Work on geometry-truncated subset for intensity estimation
+        geom_points = points[geom_mask]
+
+        # Adaptive intensity: always enabled
+        intens = geom_points["intensity"]
+        if intens.size == 0:
+            new_thr = self.intensity_min
+        else:
+            # percentile is robust to global shifts; small p picks darker values
+            new_thr = float(np.percentile(intens, float(self.intensity_percentile)))
+            new_thr = float(np.clip(new_thr, self.intensity_min, self.intensity_max))
+
+        if self._intensity_thr is None:
+            self._intensity_thr = new_thr
+        else:
+            a = float(self.intensity_smooth_alpha)
+            self._intensity_thr = a * new_thr + (1.0 - a) * self._intensity_thr
+
+        intensity_mask = geom_points["intensity"] <= self._intensity_thr
+
+        truncated_points = geom_points[intensity_mask]
+        
         publish_pointcloud(self.pub_zone, msg.header, truncated_points)
 
-        self.log.debug(
-            f"Published truncated point cloud with {points.shape[0]} points."
-        )
+        # Publish the current smoothed intensity threshold for plotting/analysis
+        self.intensity_thr_pub.publish(Float32(data=float(self._intensity_thr or 0)))
+
+        self.log.debug(f"Published truncated point cloud with {truncated_points.shape[0]} points. threshold={self._intensity_thr:.2f}")
+
+    def _on_set_parameters(self, params):
+        for param in params:
+            if param.name == 'intensity_percentile':
+                try:
+                    v = float(param.value)
+                except Exception:
+                    return SetParametersResult(successful=False, reason="'intensity_percentile' must be numeric")
+                if not (0.0 <= v <= 100.0):
+                    return SetParametersResult(successful=False, reason="'intensity_percentile' must be in [0,100]")
+                self.intensity_percentile = v
+            elif param.name == 'intensity_smooth_alpha':
+                try:
+                    v = float(param.value)
+                except Exception:
+                    return SetParametersResult(successful=False, reason="'intensity_smooth_alpha' must be numeric")
+                if not (0.0 <= v <= 1.0):
+                    return SetParametersResult(successful=False, reason="'intensity_smooth_alpha' must be in [0,1]")
+                self.intensity_smooth_alpha = v
+            elif param.name == 'intensity_min':
+                try:
+                    self.intensity_min = float(param.value)
+                except Exception:
+                    return SetParametersResult(successful=False, reason="'intensity_min' must be numeric")
+            elif param.name == 'intensity_max':
+                try:
+                    self.intensity_max = float(param.value)
+                except Exception:
+                    return SetParametersResult(successful=False, reason="'intensity_max' must be numeric")
+        return SetParametersResult(successful=True)
 
     def draw_box(self):
         box = Marker()
@@ -129,6 +198,9 @@ class GroundPlane(Node):
                     self.threshold = float(param.value)
                 except Exception:
                     return SetParametersResult(successful=False, reason="'threshold' must be a float")
+            else:
+                # ignore other params here
+                continue
         return SetParametersResult(successful=True)
 
     @time_func
@@ -174,7 +246,7 @@ def main(args=None):
             -3.5,
             -1.5,
             0,
-            10,
+            13,
         ),  # For RANSAC
     ]
     for zone in zones:
