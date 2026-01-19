@@ -1,0 +1,6 @@
+outs:
+- md5: cb11b307b661e2b32bda6b9f923f3b26.dir
+  size: 1490866245
+  nfiles: 2
+  hash: md5
+  path: wiggly_torque

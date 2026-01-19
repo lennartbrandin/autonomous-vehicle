@@ -1,0 +1,6 @@
+outs:
+- md5: b92d2e59438d931248c53e1c42b1dc23.dir
+  size: 4635733555
+  nfiles: 2
+  hash: md5
+  path: auto_with_fixing
