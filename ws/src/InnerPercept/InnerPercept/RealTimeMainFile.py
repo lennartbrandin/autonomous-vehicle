@@ -28,9 +28,9 @@ class PreciseDriverState:
     LOOKING_AWAY = 4
 
 
-TIRE_THRESHOLD = 3.6
+TIRE_THRESHOLD = 2.6
 ASLEEP_THRESHOLD = 7.2
-GAZE_SCORE_THRESHOLD = 8.6
+GAZE_SCORE_THRESHOLD = 7.0
 
 
 def classify_driver_state(blinking_hz: float, away_hz: float):
@@ -97,7 +97,7 @@ class GazeNode(Node):
     Publie un geometry_msgs/Point sur /gaze/point :
       - x = driver_state binaire (0 normal, 1 pas normal)
       - y = intention de tourner (0 non, 1 oui)
-      - z = probabilité (optionnel, ici prob du classifieur)
+      - z = probabilité (prob du classifieur)
     """
 
     def __init__(self):
@@ -176,7 +176,7 @@ class GazeNode(Node):
         # ---- Update blink / away counters ----
         if self.gaze.is_blinking():
             self.blinking_count += 1
-        if not self.gaze.is_center():
+        if (not self.gaze.is_center()) or (not self.gaze.pupils_located):
             self.away_count += 1
 
         # ---- Update driver state every time_window ----
@@ -198,7 +198,7 @@ class GazeNode(Node):
 
         # ---- Read features ----
         h = self.gaze.horizontal_ratio()
-        head_pose = self.gaze.get_head_pose()  # ton get_head_pose() retourne dict yaw/pitch/roll
+        head_pose = self.gaze.get_head_pose() 
         yaw = None
         if head_pose is not None :
             yaw = head_pose[0]
@@ -267,7 +267,7 @@ class GazeNode(Node):
         )
 
         # Driver state text
-        state_bin_text = "NORMAL" if self.state_bin == 0 else "NOT_NORMAL"
+        state_bin_text = "NORMAL" if self.state_bin == 0 else "DISTRACTED"
         cv2.putText(
             annotated, f"Driver state: {state_bin_text} ({self.state_bin})", (10, 90),
             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2
