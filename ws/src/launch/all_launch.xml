@@ -2,7 +2,12 @@
   <node pkg="command" exec="main_control" name="command" output="screen"/>
   <node pkg="preprocessing" exec="truncate_zone_node" name ="truncate_zone" output="screen"/>
   <node pkg="navigation_p" exec="tentacles" name="tentacles" output="screen"/>
-  <node pkg="InnerPercept" exec="gaze" name="gaze" output="screen"/>
+
+  <!-- Gaze en utilisant uv -->
+  <executable
+    cmd="uv run python RealTimeMainFile.py"
+    cwd="/mnt/c/Users/lolan/Documents/UTC/SY27/projet/sy27/ws/src/InnerPercept/InnerPercept"
+    output="screen"/>
 
   <include file="$(find-pkg-share foxglove_bridge)/launch/foxglove_bridge_launch.xml" />
   
