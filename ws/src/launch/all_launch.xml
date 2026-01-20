@@ -6,7 +6,7 @@
   <!-- Gaze en utilisant uv -->
   <executable
     cmd="uv run python RealTimeMainFile.py"
-    cwd="/mnt/c/Users/lolan/Documents/UTC/SY27/projet/sy27/ws/src/InnerPercept/InnerPercept"
+    cwd="$(find-pkg-share InnerPercept)"
     output="screen"/>
 
   <include file="$(find-pkg-share foxglove_bridge)/launch/foxglove_bridge_launch.xml" />
