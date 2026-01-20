@@ -14,7 +14,7 @@ from geometry_msgs.msg import Point
 from vehicle_utils.wrappers import time_func
 from vehicle_utils.trajectory import compute_trajectory
 
-from navigation_p.tentacle_visualizer import TentacleVisualizer
+from tentacle_visualizer import TentacleVisualizer
 
 
 class TentaclesPublisherNode(Node):
@@ -319,3 +319,6 @@ def main():
     rclpy.spin(tentacles_node)
     tentacles_node.destroy_node()
     rclpy.shutdown()
+    
+if __name__ == '__main__':
+    main()
