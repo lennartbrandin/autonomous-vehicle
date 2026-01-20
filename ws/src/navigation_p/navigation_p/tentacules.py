@@ -33,6 +33,8 @@ class TentaclesPublisherNode(Node):
         self.min_speed = float(self.declare_parameter('min_speed', 3.5).value)
         self.time_horizon = float(self.declare_parameter('time_horizon', float(self.time_horizon)).value)
         self.angle_smoothing_factor = float(self.declare_parameter('angle_smoothing_factor', 0.8).value)
+        # Gaze-related parameter: bonus applied to tentacle scores after fork detection
+        self.gaze_gain = float(self.declare_parameter('gaze_gain', 25.0).value)
 
         # enforce min speed
         self.speed = max(self.speed, self.min_speed)
@@ -239,7 +241,7 @@ class TentaclesPublisherNode(Node):
         if self.fork_detected_time is not None:
             time_since_fork = current_time - self.fork_detected_time
             if time_since_fork <= self.fork_duration:
-                gaze_bonus = 5.0  # Moderate bonus to nudge decision without dominating
+                gaze_bonus = float(self.gaze_gain)  # Moderate bonus to nudge decision without dominating
                 
                 # Create mask based on gaze direction
                 if self.latest_gaze_direction == -1:
@@ -300,6 +302,12 @@ class TentaclesPublisherNode(Node):
                 elif p.name == 'angle_smoothing_factor':
                     self.angle_smoothing_factor = float(p.value)
                     self.get_logger().info(f'angle_smoothing_factor updated to {self.angle_smoothing_factor:.3f}')
+                elif p.name == 'gaze_gain':
+                    try:
+                        self.gaze_gain = float(p.value)
+                        self.get_logger().info(f'gaze_gain parameter updated to {self.gaze_gain:.3f}')
+                    except Exception:
+                        pass
             except Exception:
                 pass
         return SetParametersResult(successful=True)

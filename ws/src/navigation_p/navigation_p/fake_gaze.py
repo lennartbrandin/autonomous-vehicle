@@ -2,7 +2,7 @@
 
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Int32
+from geometry_msgs.msg import Point
 import sys
 import termios
 import signal
@@ -11,7 +11,8 @@ import signal
 class FakeGazeNode(Node):
     def __init__(self):
         super().__init__('fake_gaze_node')
-        self.pub = self.create_publisher(Int32, '/fake_gaze', 10)
+        # Publish mock gaze output matching RealTimeMainFile.GazeNode: Point(x=state, y=turn, z=prob)
+        self.pub = self.create_publisher(Point, '/gaze/point', 10)
         
         # Set up terminal for raw-like input but keep ISIG enabled
         # so Ctrl-C still generates SIGINT.
@@ -32,7 +33,7 @@ class FakeGazeNode(Node):
         
         # Create a timer to check for keyboard input
         self.timer = self.create_timer(0.1, self.timer_callback)
-        self.get_logger().info('Listening for arrow keys: LEFT=-1, UP=0, RIGHT=1')
+        self.get_logger().info('Listening for arrow keys: LEFT=left, UP=center, RIGHT=right')
 
     def timer_callback(self):
         try:
@@ -52,13 +53,31 @@ class FakeGazeNode(Node):
                         self.publish_gaze(1)
         except Exception as e:
             self.get_logger().error(f'Error reading keyboard: {e}')
-
+        
     def publish_gaze(self, value):
-        msg = Int32()
-        msg.data = value
-        self.pub.publish(msg)
-        direction = {-1: 'LEFT', 0: 'CENTER', 1: 'RIGHT'}[value]
-        self.get_logger().info(f'Publishing fake gaze value: {value} ({direction})')
+        """
+        Publish a mock `geometry_msgs/Point` with:
+          x = driver_state (0 normal, 1 not normal)
+          y = turn intent (0 no, 1 yes)
+          z = probability/confidence
+        Mapping:
+          - Up (0): center/no-turn, low prob
+          - Left (-1) or Right (1): simulate a turn intent with high prob
+        """
+        pt = Point()
+
+        if value == 0:
+            pt.x = 0.0  # normal
+            pt.y = 0.0  # center / no direction
+            pt.z = 0.05  # low confidence
+        else:
+            pt.x = 0.0  # normal driver state
+            pt.y = float(value)  # direction: -1 left, 1 right
+            pt.z = 0.85  # high confidence
+
+        self.pub.publish(pt)
+        desc = 'CENTER' if value == 0 else ('LEFT' if value == -1 else 'RIGHT')
+        self.get_logger().info(f'Publishing mock gaze Point: state={pt.x} turn={pt.y} prob={pt.z:.2f} ({desc})')
 
     def destroy_node(self):
         # Restore terminal settings
