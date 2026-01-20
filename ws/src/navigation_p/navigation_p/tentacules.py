@@ -9,6 +9,7 @@ from sensor_msgs_py import point_cloud2 as pc2
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from rcl_interfaces.msg import SetParametersResult
 from can_zoe_interfaces.msg import Kinematics
+from geometry_msgs.msg import Point
 
 from vehicle_utils.wrappers import time_func
 from vehicle_utils.trajectory import compute_trajectory
@@ -79,8 +80,8 @@ class TentaclesPublisherNode(Node):
             qos_policy,
         )
         self.gaze_sub = self.create_subscription(
-            Int32,
-            "/fake_gaze",
+            Point,
+            "/gaze/point",
             self.gaze_direction_callback,
             10,
         )
@@ -95,8 +96,8 @@ class TentaclesPublisherNode(Node):
 
     def gaze_direction_callback(self, msg):
         """Store the latest gaze direction from /fake_gaze."""
-        self.latest_gaze_direction = msg.data
-        self.get_logger().debug(f'Received gaze direction: {msg.data}')
+        self.latest_gaze_direction = msg.y
+        self.get_logger().debug(f'Received gaze direction: {msg.y}')
         
     def kinematics_callback(self, msg):
         """Update vehicle speed from kinematics and recompute trajectories."""
