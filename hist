@@ -1,0 +1,71 @@
+history
+source /repo/.venv/bin/activate.fish
+./launch.sh
+ls
+./launch.sh | grep FilterPoint
+cd ..
+ros2 launch src/launch/all_launch.xml
+bs
+cd ws/
+python ws/src/navigation_p/navigation_p/tentacules.py
+cd ws
+uv sync --refresh-package vehicle_utils
+uv run ws/src/navigation_p/navigation_p/tentacules.py
+bash_source install/setup.bash
+source install/setup.bash
+ros2 launch perception_gt/road_points_live.launch.xml maps_path:=perception_gt
+bash_source /ros_entrypoint.sh
+source /ros_entrypoint.sh
+ros2 launch foxglove_bridge foxglove_bridge_launch.xml
+sudo apt install ros-jazzy-perception-components ros-jazzy-map-server ros-jazzy-hds-standardizer  ros-jazzy-transform-components
+sudo apt update
+sudo !!
+apt install ros-jazzy-perception-components ros-jazzy-map-server ros-jazzy-hds-standardizer  ros-jazzy-transform-components
+ros2 launch perception_gt/road_points_live.launch.xml map:=
+source .venv/bin/activate.fish
+ros2 bag play -i bags/rall --loop
+ros2 bag play -i bags/rall --looop
+ros2 bags play -i bags/rall/ --looop
+ros2 bag play -i bags/rall/ --looop
+dvc pull bags/rall -vvv
+uv sync
+cat bags/wiggly_torque.dvc
+cat bags/wiggly_torque/
+ls bags/wiggly_torque/
+ls bags/
+dvc status
+dvc push
+uvx dvc[s3] pull bags/wiggly_torque.dvc
+
+dvc pull bags/rall
+dvc pull bags/wiggly_torque.dvc
+jj
+fg
+ros2 bag play -i bags/auto_with_fixing --loop
+ros2 bag play -i bags/auto_with_fixing --loop --exclude-topics /tentacles_visualization /truncate_zone/LiDAR/ground_low_intensity /truncate_zone/LiDAR/ground_plane
+ros2 bag info bags/wiggly_torque/
+ros2 bag info bags/sy27_road_ground_truth_live/
+ros2 bag info bags/auto_with_fixing/
+ros2 bag info bags/sy27_normal/sy27_normal_0.mcap
+ros2 bag info bags/sy27_normal/
+dvc add perception_gt/compiegne_new.sqlite
+dvc add perception_gt/compiegne_new.osm
+python ws/src/preprocessing/preprocessing/truncate_zone.py
+ros2 bag play -i bags/auto_with_fixing --loop --exclude-topics /tentacles_visualization /truncate_zone/LiDAR/ground_low_intensity
+ros2 bag info bags/auto_with_fixing
+ros2 bag info bags/auto_with_fixing.dvc
+ros2 bag play -i bags/auto_with_fixing
+dvc checkout
+du -hd1 bags/
+dvc pull bags/auto_with_fixing
+dvc pull
+uv sync --refresh
+uv sync -h
+bash_source ws/install/setup.bash
+python3 ws/src/navigation_p/navigation_p/tentacules.py
+python3 ws/src/navigation_p/navigation_p/tentacules.py &
+ros2 bag play -i bags/sy27_gt_grid_local/ -i bags/sy27_normal/sy27_normal_0.mcap --loop
+ros2 bag play -i bags/sy27_gt_grid_local/ -i bags/sy27_normal/sy27_normal_0.mcap --oop
+ros2 bag play -i bags/sy27_gt_grid_local/ -i bags/sy27_normal/sy27_normal_0.mcap
+ros2 bag play -i bags/sy27_gt_grid_local/ -i bags/sy27_normal
+source .venv/bin/activate

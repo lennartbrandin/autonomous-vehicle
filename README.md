@@ -1,47 +1,84 @@
-# Project Setup & Workflow
+# Gaze-Controlled Autonomous Vehicle
 
-## 🚀 Quick Start (Cross-Platform)
+A ROS2-based autonomous driving system using **driver gaze tracking** for assisted driving. The vehicle stays on the road, interprets gaze direction for turn intentions, and stops when driver attention is insufficient.
 
-1. **Clone the repository**:
-   ```bash
-   git clone git@gitlab.utc.fr:sy27/a2025/internationale/sy27.git
-   ```
-2. **Open in VS Code**:
-   - Open the cloned folder in VS Code.
-   - When prompted, click **"Reopen in Container"**.
-   - _Note_: This automatically installs all system dependencies (ROS 2, tools, etc.).
-3. Install python dependencies (Currently there are basically no extras)
-   - Inside devcontainer shell run `uv sync`
-4. Retrieve bags using [DVC](https://dvc.org/)
-   - Inside the devcontainer shell run `uvx dvc[s3] pull`
-     or just specific files `uvx dvc[s3] pull bags/sy27_distracted.dvc`
-     (The relevant part is using dvc with s3 extension to pull all remote storage files)
+> University project at UTC (Université de Technologie de Compiègne) - SY27 A25
 
-> **Note:** GUI applications work out-of-the-box on Linux. On Windows/Mac, they may not work in the devcontainer
+[![Demo Video](images/smoother_trajectory.jpg)](https://cdn.lennartbrandin.com/SY27/smoother_trajectory.mp4)
 
-## 📋 Prerequisites
+*Click to watch the trajectory following demo*
 
-- [VS Code](https://code.visualstudio.com/)
-- [Docker](https://www.docker.com/) (or [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows/Mac)
-- [Dev Containers Extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
+## Features
 
-## 🌿 Git Workflow
+- **Outer Perception**: LiDAR road detection with RANSAC plane fitting and adaptive intensity thresholding
+- **Inner Perception**: Driver monitoring via Dlib — gaze tracking, head pose estimation, attention classification
+- **Navigation**: Tentacle-based path planning with fork detection
+- **Control**: PI speed control with gaze-influenced steering
 
-We use a simple branch naming convention to keep things organized.
+## Architecture
 
-1. **Create a new branch**:
+![Architecture](images/UML.png)
 
-   ```bash
-   git checkout -b <yourname>/feat/<what_you_are_doing>
-   # Example: git checkout -b lennart/feat/camera_driver
-   ```
+## Quick Start
 
-2. **Push your changes**:
-   ```bash
-   git push -u origin <yourname>/feat/<what_you_are_doing>
-   ```
+### Prerequisites
 
-For more detailed documentation, please check the `docs/` folder:
+- [VS Code](https://code.visualstudio.com/) + [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
+- [Docker](https://www.docker.com/)
 
-- [Git Tutorial](docs/git_tutorial.md)
+### Setup
+
+```bash
+# Clone and open in VS Code, then "Reopen in Container"
+git clone <repo-url>
+cd sy27
+
+# Install dependencies
+uv sync
+
+# Download sensor bags (optional)
+uvx dvc[s3] pull bags/sy27_normal.dvc
+```
+
+## Running
+
+**Quick start (replay mode):**
+```bash
+./launch.sh
+```
+
+**Or manually:**
+```bash
+# Terminal 1: Play bag
+ros2 bag play bags/sy27_normal/ --loop
+
+# Terminal 2: Preprocessing
+python3 ws/src/preprocessing/preprocessing/truncate_zone.py
+
+# Terminal 3: Navigation
+python3 ws/src/navigation_p/navigation_p/tentacules.py
+
+# Terminal 4: Visualization
+ros2 launch foxglove_bridge foxglove_bridge_launch.xml
+```
+
+Open [Foxglove Studio](https://foxglove.dev/) and connect to `ws://localhost:8765`.
+
+## Project Structure
+
+```
+ws/src/
+├── preprocessing/    # LiDAR filtering (FilterPointCloud, GroundPlane)
+├── InnerPercept/     # Driver monitoring (gaze, head pose)
+├── navigation_p/     # Tentacle-based navigation
+├── command/          # Vehicle control (PI controller)
+└── vehicle_utils/    # Shared utilities
+bags/                 # Recorded sensor data (DVC)
+docs/                 # Tutorials
+```
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
 - [ROS Tutorial](docs/ros_tutorial.md)
+- [Git Workflow](docs/git_tutorial.md)

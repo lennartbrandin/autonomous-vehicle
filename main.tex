@@ -1,0 +1,850 @@
+\documentclass[a4paper,12pt,titlepage,openany]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{biblatex}
+\addbibresource{sample.bib}
+
+\usepackage[french, english]{babel}
+\usepackage{xspace}
+\usepackage{csquotes}
+\usepackage [T1] {fontenc}
+\usepackage{geometry}
+\usepackage[colorlinks=true, allcolors=black]{hyperref}
+\usepackage{graphicx}
+\usepackage[export]{adjustbox}
+\usepackage{tabularx}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{verbatim}
+\usepackage{amsmath}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\geometry{
+ a4paper,
+ total={160mm,247mm},
+ left=25mm,
+ top=25mm,
+ }
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{document}
+
+\begin{comment}
+
+Voici la structure que je vous propose pour le rapport final :
+- Intro : rappel du projet, plan
+
+- Architecture : PAS UN UML mais un schéma des =/= noeuds, publish / subscribe, ce que fait chaque noeud dans les grandes lignes
+
+- Pour chaque partie : 
+    - Ce que fait votre code (dans la logique), un peu détaillé
+    - Des résultats / métriques permettant de juger de la qualité de votre travail (essayez d'en avoir qd même - temps de computation, indicateurs, etc.)
+
+- Retour d'expérience et limites (On ne va pas le faire individualisé)
+    - Quelles étaient nos attentes concernant le projet
+    - Ce sur quoi on est satisfait·es ou non
+    - Ce qu'on a le plus appris durant le projet
+    
+- Conclusion
+    - Réexpliquer vite fait ce que fait le projet
+    - Retour sur les limites majeures vs les forces de notre système
+    - Retour d'expérience et limites (On ne va pas le faire individualisé)
+    - Quelles étaient nos attentes concernant le projet
+    - Ce sur quoi on est satisfait·es ou non
+    - Ce qu'on a le plus appris durant le projet
+
+
+\end{comment}
+
+
+
+\begin{titlepage}
+    \centering
+    \includegraphics[height = 3.2cm]{images/logo_utc.jpg} \\
+    \vspace{1.5cm}
+    {\scshape\Large Université de Technologie de Compiègne \par}
+     \vspace{0.5cm}
+    {\scshape\Large UV : SY27 \par}
+    \vspace{2.2cm}
+  
+  {\Huge \bfseries \textsc{Rapport Final} \par}
+    \vspace{2.2cm}
+
+    {{{\Large Lennart \textsc{Brandin}\\ \Large Noé \textsc{Connan}\\{\Large Lola \textsc{Nézot}\\{\Large Mariem \textsc{Zrida} \\{\Large Joyce \textsc{Tchuendem Docgne}\\
+\par}}}}}}
+    \vfill
+    {\large Semestre: A25\par}
+
+   
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+
+\section{Introduction}
+
+Dans le cadre de l’UV SY27, nous travaillons sur un projet de véhicule autonome à partir d’une Renault Zoé instrumentée. Le défi de ce semestre est de proposer une conduite assistée pilotée par le regard : le véhicule doit rester sur la route, interpréter la direction du regard, et surtout garantir la sécurité en s’arrêtant si l’attention du conducteur n’est plus suffisante. L’idée est de détecter le regard et d’intégrer cette information dans une chaîne complète de décision, depuis la perception jusqu’à la commande du véhicule.
+
+Pour parvenir à ce résultat, nous devons mettre en place plusieurs briques qui fonctionnent ensemble en temps réel. D’un côté, la perception extérieure doit permettre de localiser la voiture et de caractériser la route. De l’autre, la perception interne doit estimer la direction du regard et un niveau d’attention exploitable. Ces informations alimentent ensuite la navigation, qui choisit une trajectoire cohérente, puis la commande, qui traduit cette trajectoire en actions sur le volant et la vitesse tout en imposant des règles de sécurité. L’ensemble est développé sous ROS2, ce qui implique une architecture modulaire claire et une communication fiable entre les nœuds.
+
+
+\section{Répartition effective}
+
+La répartition des rôles durant le projet est la suivante :
+\begin{itemize}
+    \item Lennart : Git master, responsable perception externe, aide navigation
+    \item Noé : Chef de projet et responsable navigation 
+    \item Lola : Intégration véhicule et responsable commande 
+    \item Joyce : Membre polyvalent, Traitement perception interne et responsable affichage
+    \item Mariem : Architecte application et responsable perception interne
+\end{itemize}
+
+
+\section{Architecture Finale}
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/UML.png}
+    \caption{Architecture globale du programme}
+    \label{fig:UML}
+\end{figure}
+
+\newpage 
+
+
+\section{Outer Perception}
+% Architectural idea (preprocessing/truncation -> filtering/processing -> classification)
+The goal of the outer perception is to process the multitude of sensors data to end up with a representation of the navigable space.
+This section begins with describing the final implementation and the metrics that could be used to evaluate it.
+Afterwards the process of implementation is detailed and reflected upon.
+
+\vspace{5mm}
+
+The initial report proposed multiple ideas to approach this problem, the first implementation was a flat filter based on boundary values for $x, y, z, \gamma$ which are yielded by the LiDAR sensor.
+This was later expanded with RANSAC plane detection and a dynamic threshold as explored in Section "Implementation details".
+
+\vspace{5mm}
+
+Architecturally, this approach will be constructed as a pipeline to reduce the amount of data that needs to processed at each following step. It can be summarized in this pattern:
+\[
+    Preprocessing \rightarrow Filtering \rightarrow Classification
+\]
+\begin{itemize}
+    \item Preprocessing: Truncation of the point cloud to to processing (RANSAC) relevant area.
+    \item Filtering: Find road-like points by calculating a $\gamma_{thresh}$ to truncate even further and afterwards apply RANSAC plane distance filtering.
+    \item Classification: The planned navigation works with \textit{only road} points, our classification is done by publishing the filtered points.
+\end{itemize}
+
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/Outer_perception_Overview.png}
+    \caption{Node architecture of the outer perception module}
+    \label{fig:outer_perception}
+\end{figure}
+
+\subsection{Implementation details}
+% FilterPoint cloud use/necessity, short numpy implementation
+% Abstract node class to evaluate parrallel (And not knowing ros parameters)
+
+As shown in the Node architecture, the module contains two nodes: \texttt{FilterPointCloud} and \texttt{GroundPlane}.
+Most of the fixed values are available as ROS parameters.
+
+\subsubsection{FilterPointCloud}
+This node uses numpy array filtering to create a combined mask of all the points which are in defined boundaries for $x, y, z$.
+Using this, the program truncates the point cloud to a ground relevant area. ($x, y \in [-50, 50]$, $z \in [-3.5, -1.5]$).
+This selection of points roughly gives a square slightly below the LiDAR which reflect the ground area.
+
+A dynamic threshold for the intensity is calculated. This is done by taking the value of the lower percentile 35\% of the remaining points after truncation. Additionally it is ensured that the value remains in the given bounds $[0, 13]$.
+To prevent flickering in the perception due to sudden changes in the illumination (e.x. shadow/non shadow), a smoothing factor with the previous threshold introduced:
+
+\[
+    \gamma_{thresh}(t) = \gamma_{dynamic} \cdot (1 - \alpha) + \gamma_{thresh}(t-1) \cdot \alpha 
+\]
+
+\vspace{5mm}
+
+The bounds of the parameters are supplied as class parameters on initialization as this is just a pre pass over the points and will only impact computation time slightly if further decreased.
+
+\textbf{FilterPointCloud parameters}
+\begin{itemize}
+    \item \texttt{intensity\_percentile (35\%)}: Percentile to calculate the dynamic intensity threshold
+    \item \texttt{intensity\_smooth\_alpha (0.2)}: Smoothing factor for the dynamic intensity threshold
+    \item \texttt{intensity\_min (0)}: Minimum intensity threshold
+    \item \texttt{intensity\_max (13)}: Maximum intensity threshold
+\end{itemize}
+
+\subsubsection{GroundPlane}
+% Ground Plane finding: simply ransac filtering
+
+This truncation with the intensity thresholding leaves the dark points which are in the rough area of the ground.
+In order to filter outliers (like the lower part of a fence), a RANSAC plane is calculated on the remaining points.
+The inliers of this plane are considered as ground points and published.
+
+\textbf{GroundPlane parameters}
+\begin{itemize}
+    \item \texttt{step (100)}: Which n-th point to consider for RANSAC (to reduce computation time)
+    \item \texttt{threshold (0.3m)}: Maximum distance from the plane to be considered an inlier (road point)
+    \item \texttt{residual\_threshold (0.5m)}: Maximum distance from plane candidate to consider it valid in the plane fitting
+\end{itemize}
+
+\begin{figure}[htp]
+    \centering
+    \href{https://cdn.lennartbrandin.com/SY27/lidar_ground_detection.mp4}{\includegraphics[width=0.8\textwidth]{images/lidar_ground_detection.jpg}}
+    \caption{Final ground detection — click to view the video.}
+    \label{fig:lidar_ground_detection}
+\end{figure} 
+
+
+\subsection{Implementation evaluation} 
+% What are process metrics/How to eval qualitative accuracy of filtering
+
+Due to a shift of focus to improve the navigation, the outer perception was not evaluated quantitatively and thus is missing concrete metrics.
+
+A proposed evaluation could be achieved using either a ground truth PointCloud or GridMap. It would comprise the following metrics:
+\begin{itemize}
+    \item Precision: Correct road points / All as road classified points
+    \item Recall: Correct road points / All ground truth road points (How much is missed)
+    \item IoU: Correct road points / (All as road classified points + All ground truth road points - Correct road points)
+\end{itemize}
+
+In terms of implementing evaulation, using the GridMap seems more intuitive and less computationally complex as comparing two PointClouds.
+
+\subsubsection{GridMap ground truth}
+Assume that the GridMap ground truth is given as a map where each cell is either \textit{road}, \textit{not road} or \textit{unknown}, which is available in the same coordinate frame as the LiDAR points.
+
+The sensor output can be transformed into a similar GridMap, simply casting the classified points into the cells and deriving the cell value from an weighted vote of the points inside the cell. (So high density road points make it road, a mix or very little detection makes it unknown, etc.)
+
+These maps can then be evaluated using existing implementations. If its to be implemented from scatch, the cell count instead of point count can be used to calculate the above mentionned metrics.
+
+\subsubsection{PointCloud ground truth}
+Assume the PointCloud ground truth exists with similar requirements as the ground truth GridMap.
+
+While computationally complex, each point could simply be mapped to its nearest neighbor in the ground truth PointCloud, or take a votum of k-nearest neighbors to derive its ground truth class.
+
+\subsubsection{Combination}
+A combination of both allows an computationally efficient and robust evaluation.
+To evaluate a single PointCloud, each point can be mapped to the values of its corresponding cell in the ground truth GridMap.
+
+Deriving from this, each point is either \textit{true positive (TP)}, \textit{false positive (FP)}, \textit{true negative (TN)}, \textit{false negative (FN)} or \textit{unknown}.
+
+Since the proposed metrics only require the counts of the points, these can be acquired directly from the now classified points as well as from the ground truth PointCloud.
+
+This avoids handling nearest neighbor searches and the issue of how to handle unknown cells as well as how to weight in errors which are close to the origin (important for navigation) more than far away errors.
+How to handle these cases would need to be explored further in depth.
+
+\subsection{Implementation process}
+As other modules depended on at least a basic output of this module, it was desired to produce something that performs reasonably well, quickly.
+
+Thus the initial implementation was a flat filter based on boundary values for $x, y, z, \gamma$.
+
+Subjectively it could be observed that this approach works adequately well, if tuned to the environment, but fails at changes of the environment (e.x. inclination in the road, different weather/lighting conditions).
+Since the first weeks we worked exclusively on the recorded Rosbag, this was a minor issue.
+
+\vspace{5mm}
+
+To improve upon the detection on inclined roads (which are present in the bag), the $z$ boundaries were expanded and a RANSAC plane detection was implemented.
+This improved the detection (less noise) in the playback of the bag significantly.
+
+While testing on the car under different lighting conditions, it was observed that the intensity values vary in minor ranges (values different 2-4), which are still in comparison to the filtering range (0-13) significant.
+To improve the robustness, the dynamic thresholding was implemented.
+
+\subsection{Approach reflexion}
+This section will reflect upon the implementation in terms of effectiveness, robustness and performance as well as reflect the process of implementation.
+
+\vspace{5mm}
+
+While the subjective impression is that the final implementation performs well in multiple environments, this conclusion is critically lacking quantitative evaluation (How well does it under different lighting conditions).
+Another missing point is the inherent issue with fog/rain/wetness with LiDAR reflectivity/intensity values, which was not encountered during the project.
+
+Based upon computation time (again missing quantitative backing), the geometric truncation + dynamic intensity thresholding performs easily in an adequate time (20Hz-100Hz), while the RANSAC plane detection is at 10-30Hz.
+
+\vspace{5mm}
+
+The process of the outer-perception implementation was inadequately reflected and quantitatively evaluated due to a lack of knowledge about the ros environment (How to use parameters, plot the output, etc.).
+As well as strongly affected by the need to deliver something sufficiently accurate for other modules quickly.
+
+While initially many ideas were proposed, their implementation details were not explored in depth leading to a very focused approach at the LiDAR processing.
+Considering dependency and time constraints, this was a reasonable decision.
+
+\newpage 
+
+\section{Perception Interne}
+% pour cette partie  je te propose de diviser le truc 
+\subsection{Introduction}
+
+Les systèmes de Driver Monitoring  occupent aujourd’hui une place centrale dans l’évolution des technologies automobiles, en particulier dans le contexte des systèmes avancés d’aide à la conduite et de la conduite automatisée. Leur objectif principal est de surveiller l’état et le comportement du conducteur afin d’améliorer la sécurité routière, de prévenir les accidents et d’assurer une interaction fiable entre l’humain et le véhicule.
+
+\textbf{Détection du visage et des pupilles en particulier }
+
+\subsection{Fonctionnement général du système}
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/a.png}
+    \caption{etapes de fonctionnement du systeme }
+    \label{fig:Kd_points}
+\end{figure}
+
+Nous avons utilisé la bibliothèque \textbf{Dlib}, qui fournit un modèle de reconnaissance faciale basé sur l’apprentissage automatique. Ce modèle permet de détecter 68 points caractéristiques du visage, dont ceux correspondant aux yeux.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.4\textwidth]{images/q.png}
+    \caption{landmarks du visage basé sur dlib}
+    \label{fig:Kd_points}
+\end{figure}
+
+Le programme fonctionne en continu à partir du flux vidéo de la webcam. Chaque image est traitée l’une après l’autre afin d’obtenir une estimation en temps réel du regard du conducteur. Pour chaque image, le système commence par détecter le visage. Une fois le visage repéré, il extrait des points caractéristiques du visage afin de localiser précisément les yeux. Les régions correspondant aux yeux sont ensuite isolées pour faciliter leur analyse.
+
+
+
+Le programme cherche ensuite à détecter la pupille dans chaque œil. Pour cela, un traitement d’image est appliqué afin de faire ressortir la zone sombre correspondant à l’iris. Comme l’éclairage peut beaucoup varier d’une situation à l’autre, un système de calibration automatique ajuste le seuil de détection pour obtenir une détection fiable, quelle que soit la luminosité ou la webcam utilisée.
+
+Une fois la pupille détectée, sa position est utilisée pour calculer des ratios normalisés. Ces ratios permettent d’estimer la direction du regard de manière robuste, indépendamment de la position exacte de la caméra ou de la forme du visage.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/w.png}
+    \caption{ratios verticale et horizontale }
+    \label{fig:Kd_points}
+\end{figure}
+
+Concrètement, le programme mesure la position de la pupille par rapport aux coins de l’œil. Si la pupille est proche du coin gauche de l’œil, le ratio horizontal est faible. Si elle est proche du coin droit, le ratio est élevé. De la même manière, si la pupille est plutôt en haut de l’œil, le ratio vertical est élevé, et s’il est en bas, il est faible. Ces deux valeurs représentent donc une position relative de la pupille dans l’œil.
+
+Ensuite, le système utilise des seuils pour interpréter ces ratios. Par exemple, si la pupille est centrée, le conducteur est considéré comme regardant droit devant lui. Si elle est très décalée vers la gauche ou vers la droite, cela correspond à un regard vers un rétroviseur. Si elle est trop basse ou absente, cela peut indiquer que le conducteur ne regarde pas la route ou qu’il cligne des yeux.
+
+À partir de ces informations, le programme est capable de déterminer si le conducteur regarde la route, un rétroviseur, s’il ne regarde pas la route ou s’il cligne des yeux.
+
+Le code est organisé en plusieurs modules afin de garder une structure claire. Le programme principal s’occupe de la webcam et de l’affichage. Le moteur central coordonne le traitement. D’autres modules sont dédiés à la gestion des yeux, à la détection de la pupille et à la calibration automatique.
+
+\subsection{Résultats et performances}
+
+Le système a été optimisé pour fonctionner en temps réel. On emploie une fréquence comprise entre environ 10 et 30 images par seconde, ce qui est suffisant pour un système de surveillance du conducteur.
+
+La calibration automatique du seuil de binarisation améliore fortement la robustesse du système. Grâce à elle, la pupille reste correctement détectée même lorsque la luminosité change ou lorsque la webcam n’est pas exactement la même.
+
+Le système fournit en sortie la position des pupilles, l’état du regard du conducteur et une visualisation annotée permettant de vérifier facilement le bon fonctionnement du programme.
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/v.png}
+    \caption{conducteur regarde la route en bougeant la tete }
+    \label{fig:Kd_points}
+\end{figure}
+
+Afin de vérifier la robustesse du système de suivi du regard, des tests ont été réalisés en conditions réelles à l’aide de la webcam. Deux captures d’écran ( ci-dessous) ont notamment été effectuées alors que le conducteur regardait la route tout en bougeant légèrement la tête. Les résultats montrent que, malgré le mouvement de la tête, le système continue à détecter correctement la position des yeux et de la pupille. L’état du regard affiché reste cohérent et indique toujours que le conducteur regarde la route.
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/Capture d’écran 2026-01-19 160037.png}
+    \caption{conducteur regarde a droite et a gauche }
+    \label{fig:Kd_points}
+\end{figure}
+
+Des tests ont également été réalisés lorsque le conducteur regarde vers la gauche et vers la droite. Dans les deux cas, le système détecte correctement le déplacement de la pupille et affiche l’état « miroir gauche » ou « miroir droit ».
+
+
+
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{pas_attentif.png}
+    \caption{conducteur n'est pas attentif }
+    \label{fig:Kd_points}
+\end{figure}
+
+Des tests ont également été effectués lorsque le conducteur ferme les yeux ou regarde vers le bas, par exemple pour consulter le tableau de bord. Lorsque le conducteur baisse le regard, la position de la pupille est correctement estimée et l’état du regard affiché indique que le conducteur ne regarde plus la route.
+
+\subsection{Driving monitoring: Traitement }
+
+Une fois qu'on peut avoir les données de position de la pupille et le ratio-horizontal, on réalise le traitement.
+
+L’objectif principal de ce projet est de développer un système de Driver Monitoring basé sur la vision par ordinateur, capable de suivre l’état du conducteur et d’analyser son comportement visuel afin d’améliorer la sécurité et l’anticipation des actions de conduite.
+
+Plus précisément, le système vise à répondre à deux objectifs complémentaires :
+
+\begin{enumerate}
+    \item Suivi de l’état du conducteur
+
+Le premier objectif consiste à estimer l’état de vigilance du conducteur à partir de signaux visuels observables sur le visage et les yeux. Trois états principaux sont considérés :
+
+\begin{itemize}
+
+\item État normal : conducteur attentif, regard orienté vers la route, comportement visuel stable.
+
+\item État de fatigue : augmentation de la fréquence et de la durée des clignements, ralentissement des mouvements oculaires, regard moins stable.
+
+\item État d’endormissement : fermeture prolongée des yeux, absence de fixations cohérentes, perte manifeste d’attention visuelle.
+
+\end{itemize}
+
+    \item Détection de l’intention de manœuvre (virage à droite)
+
+Le second objectif du projet est de détecter une intention de manœuvre, en particulier une volonté de tourner à droite, à partir de l’analyse du regard du conducteur.
+
+\end{enumerate}
+
+\subsection{Etat du conducteur}
+\textbf{Détection d’un œil fermé}
+
+La fermeture de l’œil est détectée en comparant la valeur du ratio EAR à un seuil empirique.
+Dans l’implémentation, un œil est considéré comme fermé lorsque : \verb|EAR>T_blink|
+
+\textbf{Calcul de la fréquence de fermeture des yeux}
+
+La simple détection instantanée d’un clignement n’est pas suffisante pour estimer l’état de vigilance du conducteur. Il est donc nécessaire d’analyser la dynamique temporelle des fermetures des yeux.
+
+Dans ce projet, les clignements détectés sont cumulés sur une fenêtre temporelle fixe de durée T (5 secondes). Le nombre de fermetures détectées pendant cette période est ensuite converti en une fréquence de fermeture des yeux, exprimée en Hertz (clignements par seconde) :
+
+$$f(blink) = T * Nblink$$
+
+
+où  Nblink est le nombre de clignements détectés durant la fenêtre temporelle.
+
+Ce choix permet de lisser les variations instantanées et de fournir une estimation plus stable du comportement visuel du conducteur.
+
+\textbf{ Seuils de classification de l’état du conducteur}
+
+La fréquence de fermeture des yeux est ensuite comparée à plusieurs seuils afin de classifier l’état du conducteur. Trois états principaux sont distingués :
+
+Dans l’implémentation, deux états : normal et distrait sont pris en compte.
+
+\subsection{Commande avec le regard}
+
+\subsubsection{Détection de la volonté de tourner}
+
+Au-delà du suivi de l’état de vigilance du conducteur, le projet vise à exploiter le regard comme un canal d’interaction implicite, permettant d’anticiper certaines intentions de conduite. En particulier, l’objectif est de détecter une volonté de tourner à droite, à partir de l’analyse conjointe du regard et de l’orientation de la tête.
+
+L’hypothèse sous-jacente est que, avant l’exécution d’une manœuvre directionnelle, le conducteur manifeste une anticipation visuelle, se traduisant par une orientation du regard et de la tête vers la zone correspondant à la direction de la manœuvre.
+
+\subsubsection{Head Tracking}
+
+L’estimation de la pose de la tête constitue une composante essentielle du système de commande par le regard. En contexte de conduite, l’orientation de la tête fournit une information complémentaire au regard oculaire, plus stable et moins sensible au bruit, permettant d’inférer les intentions du conducteur, notamment lors des manœuvres directionnelles.
+
+L’estimation de la pose consiste à déterminer l’orientation du visage dans l’espace, exprimée par trois angles d’Euler :
+
+\begin{itemize}
+    \item Yaw : rotation horizontale (gauche–droite)
+   
+    \item Pitch : rotation verticale (haut–bas)
+    
+    \item Roll : inclinaison latérale
+\end{itemize}
+
+Ces angles sont définis par rapport au repère de la caméra et sont particulièrement adaptés à l’analyse du comportement du conducteur. L’angle de yaw est d’un intérêt central, car il est directement lié à l’anticipation d’un virage.
+
+\subsection{Présentation du pipeline}
+
+\textbf{Détection des points caractéristiques du visage}
+
+La première étape consiste à détecter un visage dans l’image, puis à en extraire des landmarks faciaux 2D.
+Cette détection est réalisée via Dlib
+
+Six points anatomiques stables sont sélectionnés :
+
+\begin{itemize}
+    \item pointe du nez ;
+    \item menton ;
+    \item coin externe de l’œil gauche ;
+    \item coin externe de l’œil droit ;
+    \item coin gauche de la bouche ;
+    \item coin droit de la bouche.
+    
+\end{itemize}
+
+
+Ces points sont choisis car ils sont peu sensibles aux expressions faciales, bien répartis spatialement et surtout largement utilisés dans la littérature pour l’estimation de pose.
+
+\textbf{Représentation 3D de la face}
+
+À chaque point 2D détecté correspond un point 3D issu d’un modèle générique du visage. Ce modèle est défini dans un repère tridimensionnel fixe et approximatif, où les distances sont exprimées dans une unité arbitraire cohérente.
+
+
+\textbf{Résolution du problème PnP (Perspective-n-Point)}
+
+La correspondance entre les points 3D du modèle et leurs projections 2D dans l’image permet de formuler un problème de Perspective-n-Point (PnP).
+
+L’objectif est d’estimer : un vecteur de rotation, un vecteur de translation, tels que la projection des points 3D coïncide avec les observations 2D dans l’image.
+
+Avec PnP, on  récupères une pose de tête : une translation (position du modèle de visage dans le repère caméra) et une rotation 
+R qui aligne le modèle 3D du visage sur ce que voit la caméra. Une matrice intrinsèque de la caméra est approximée à partir de la taille de l’image et de la focale supposée.
+
+Le problème peut être formulé comme une minimisation de l’erreur de reprojection :
+
+\begin{equation}
+\min_{\mathbf{R}, \mathbf{t}}
+\sum_{i=1}^{n}
+\left\|
+\mathbf{x}_i -
+\pi \left(
+\mathbf{K}(\mathbf{R}\mathbf{X}_i + \mathbf{t})
+\right)
+\right\|^2,
+\end{equation}
+
+où $\pi(\cdot)$ représente la projection perspective d’un point 3D dans le plan image. Cette fonction objectif est non linéaire en $\mathbf{R}$ et $\mathbf{t}$, ce qui rend nécessaire l’utilisation de méthodes numériques pour sa résolution.
+Le problème PnP étant non linéaire, il est résolu dans ce projet à l’aide d’un algorithme itératif basé sur la minimisation de l’erreur de reprojection. Cette approche est implémentée via la fonction \texttt{solvePnP}, qui utilise une méthode de type moindres carrés non linéaires.
+
+\textbf{Vecteur de rotation et extraction des angles d'Euler}
+
+La rotation obtenue  est représentée sous la forme d’un \textit{vecteur de Rodrigues} $\omega \in \mathbb{R}^3$. Ce vecteur encode à la fois l’axe et l’angle de rotation, sa norme correspondant à l’angle $\theta$ et sa direction à l’axe de rotation unitaire :
+
+$$
+\theta = \|\boldsymbol{\omega}\|, \quad
+\mathbf{k} = \frac{\boldsymbol{\omega}}{\|\boldsymbol{\omega}\|}.
+$$
+Cette représentation compacte est particulièrement adaptée aux algorithmes d’optimisation.
+
+Une fois la matrice de rotation $\mathbf{R}$ obtenue, on en extrait les angles d’Euler décrivant l’orientation de la tête. La matrice de rotation est définie comme :
+
+\begin{equation}
+\mathbf{R} =
+\begin{bmatrix}
+r_{11} & r_{12} & r_{13} \\
+r_{21} & r_{22} & r_{23} \\
+r_{31} & r_{32} & r_{33}
+\end{bmatrix}.
+\end{equation}
+
+Les angles de rotation sont alors calculés selon la convention suivante :
+
+\begin{align}
+\text{yaw}   &= \arctan2(-r_{31}, \sqrt{r_{11}^2 + r_{21}^2}), \\
+\text{pitch} &= \arctan2(r_{32}, r_{33}), \\
+\text{roll}  &= \arctan2(r_{21}, r_{11}).
+\end{align}
+
+L’angle de \textit{yaw} représente la rotation horizontale de la tête et sera le seul pris en considération dans la suite. Les angles sont exprimés en radians puis convertis en degrés pour une interprétation plus intuitive.
+
+\subsection{Classifieur}
+
+Après l’estimation du regard et de la pose de la tête, l’objectif est de détecter automatiquement si le conducteur manifeste une \textbf{intention de tourner} ou non. Ce problème est formulé comme une tâche de \textbf{classification binaire supervisée}, où la sortie appartient à l’une des deux classes suivantes :
+\begin{itemize}
+    \item classe 0 : absence d’intention de tourner,
+    \item classe 1 : intention de tourner.
+\end{itemize}
+
+La décision repose sur l’analyse conjointe de deux variables explicatives issues de l’analyse visuelle du conducteur.
+
+---
+
+\subsubsection{Caractéristiques utilisées}
+
+Deux caractéristiques sont retenues pour l’apprentissage du modèle :
+
+\begin{itemize}
+    \item le \textbf{ratio horizontal de la pupille} ($x_1$), noté \texttt{pupil\_h\_ratio}, qui représente la position relative de la pupille entre les coins gauche et droit de l’œil et fournit une estimation de l’orientation du regard ;
+    \item l’\textbf{angle de yaw de la tête} ($x_2$), noté \texttt{head\_yaw}, obtenu par l’estimation de la pose de la tête, et décrivant la rotation horizontale du visage.
+\end{itemize}
+
+Ces deux variables sont complémentaires : le regard oculaire permet de détecter des intentions précoces, tandis que l’orientation de la tête constitue un signal plus stable et moins sensible au bruit.
+
+\subsubsection{Préparation des données}
+
+Les données d’apprentissage sont enregistrés sur la voiture et  stockées dans un fichier \texttt{train\_data.csv}, contenant les deux variables explicatives ainsi que l’étiquette de classe associée.
+
+\subsubsection{ Filtrage et Normalisation des variables}
+
+\textbf{Filtre passe bas}
+Pour se débarrasser du bruit du au capteur lors de l'acquisition, on fait premièrement passer ces données dans un filtre passe bas pour se débarrasser des grandes fréquences . La figure \ref{fig:filt} présente l'effet du filtre. 
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/filtrage.png}
+    \caption{Effet du filtre passe bas}
+    \label{fig:filt}
+\end{figure}
+
+\textbf{Normalisation}
+
+Les deux caractéristiques n’étant pas exprimées dans la même unité (ratio adimensionnel pour la pupille, degrés pour l’angle de yaw), une étape de \textbf{normalisation} est appliquée avant l’apprentissage.
+
+Chaque variable est standardisée selon la formule :
+
+\begin{equation}
+z = \frac{x - \mu}{\sigma},
+\end{equation}
+
+où $\mu$ est la moyenne et $\sigma$ l’écart-type calculés sur l’ensemble d’apprentissage. Cette normalisation permet d’améliorer la stabilité numérique de l’apprentissage et d’éviter qu’une variable domine l’autre uniquement en raison de son échelle.
+
+---
+
+\subsubsection{Modèle de classification : régression logistique}
+
+Le modèle retenu pour la classification est une \textbf{régression logistique binaire}. Ce choix se justifie par son interprétabilité et sa compatibilité avec une implémentation temps réel.
+
+Le modèle apprend une fonction de décision de la forme :
+
+\begin{equation}
+p(y=1 \mid \mathbf{x}) = \sigma \left( w_1 z_1 + w_2 z_2  \right),
+\end{equation}
+
+où :
+\begin{itemize}
+    \item $\mathbf{x} = (z_1, z_2)$ correspond aux variables normalisées,
+    \item $w_1$ et $w_2$ sont les coefficients associés respectivement au regard et à l’orientation de la tête,
+    \item $\sigma(\cdot)$ est la fonction sigmoïde.
+\end{itemize}
+
+La classe prédite est obtenue par comparaison de cette probabilité à un seuil (par défaut 0.5).
+
+
+\subsubsection{Évaluation du modèle}
+
+Les performances du classifieur sont évaluées sur un ensemble de test pris dans la voiture  à l’aide de la matrice de confusion.
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.25\textwidth]{images/conf.PNG}
+    \caption{Matrice de confusion. source: Terminal résultat code python}
+    \label{fig:filt}
+\end{figure}
+Nous montre que le modèle ne se trompe pas souvent. 
+
+
+\subsubsection{Avantages du modèle}
+Il est explicable, l'analyse des coefficients permet de vérifier la cohérence du comportement appris. 
+
+Cette interprétabilité constitue un avantage important du modèle retenu, en comparaison avec des approches plus complexes basées sur des réseaux de neurones.
+
+Un autre grand avantage est que le modèle prédit en donnant la probabilité de prédiction, donc on peut définir un intervalle de probabilité correspondant à l'ignorance ( ex [0.4,0.7]), le modèle ne prend pas de décision et demande la confirmation du conducteur sur son intention.
+
+
+\subsection{Communication avec les autres modules}
+
+On publie sur un noeud Ros un message de type point avec ses 2 composantes x et y. 
+La première composante est l'état du conducteur entre 0 et 1; mise à jour toutes les 5 secondes. 
+La deuxième composante est la commande : 1 pour Tourner à droite et 0 pour être indifférent. 
+
+\section{Navigation}
+
+
+Le module de navigation par tentacules a pour objectif de déterminer la trajectoire du véhicule à partir de la perception externe et du regard du conducteur. Il renvoie un angle correspondant au meilleur tentacule à partir d'un nuage de points 2D, de la vitesse courante et du regard du conducteur. Le nuage 2D contient les points considérés comme appartenant à la route.
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/Nav_overview.png}
+    \caption{Représentation des communications par topics ROS}
+    \label{fig:Nav_overview}
+\end{figure}
+
+\subsection{Présentation générale}
+
+La navigation est gérée par un algorithme à tentacules, dont les trajectoires sont obtenues en appliquant le modèle bicyle. Ce programme contient la création des tentacules, la fonction de score et un lissage une fois le meilleur tentacule choisi. La détermination du score s'effectue par comptage du nombre de points à l'intérieur de la boite englobante du tentacule, dont on détaillera la forme plus bas. La fonction de score ajoute la prise en compte du regard lorsque des bifurcations sont détectées dans la route ainsi qu'un facteur d'hysteresis, et revoit le meilleur score. Enfin, après lissage, l'angle final du tentacule est directement renvoyé à la commande.
+
+% \subsection{Idéation}
+%Lennart subpart
+
+
+\subsection{Filtrage}
+
+Le nuage de points reçu de la perception externe tel quel contient bien trop de points pour qu'on puisse espérer le traiter en temps réel\footnote{les estimations ont été faites à partir d'un Rosbag de la piste Séville}. Nous avons donc dû trouver un moyen de diminuer le nombre de points à traiter.
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/count_points.png}
+    \caption{Nombre en points moyen retournés par la perception externe à chaque itération, sur 5 minutes}
+    \label{fig:points}
+\end{figure}
+
+Nous avons décidé de recourir à un filtrage par KDTree via la classe \verb|CKDTree| de la bibliothèque \verb|scipy.spatial| ; il s'agit d'une méthode d'optimisation couramment utilisée pour travailler sur des données avec un faible nombre de dimensions (ici 2). Les KDTree sont des structures de données similaires à des arbres binaires permettant de faire efficacement de la recherche de plus proche voisin. Ici, nous utilisons la fonction \verb|query_ball_tree|, qui retourne le nombre de voisins à un point dans un rayon de distance r.
+
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/points_filtered.png}
+    \caption{Quantification de l'efficacité du filtrage via KdTree, sur 5 minutes}
+    \label{fig:Kd_points}
+\end{figure}
+
+Nous nous servons de cette requête pour filtrer les points pertinents à considérer afin définir la boite englobante, le corridor pour chaque tentacule.
+
+\subsection{Fonction de score}
+
+Après avoir drastiquement diminué la quantité de points utilisés, le calcul du score est effectué séparément avant d'appliquer le bonus d'hystersis et le lissage. Nous évaluons d'abord la boite englobante du tentacule par projection orthogonale. Puis, nous détectons l'éventuelle présence d'une bifurcation de la route et appliquons le bonus de regard le cas échéant.
+
+\subsubsection{Détermination de la boite englobante}
+
+Une boite englobante prend la forme d'un corridor. Nos tentacules étant modélisés par des polylignes, nous pouvons utiliser une approche par projection orthogonale afin d'en déterminer la distance minimale avec un point du nuage filtré. Le résultat est un couloir courbe de largeur de trois mètres de large, se terminant en demi-cercle à ses extrémités.
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.4\textwidth]{images/corridor_shape.png}
+    \caption{Forme du corridor}
+    \includegraphics[width=0.5\textwidth]{images/corridor_detailed.png}
+    \caption{Représentation schématique du calcul de distance (tentacule en vert)}
+    \label{fig:Corridor}
+   
+\end{figure}
+
+Une fois le corridor délimité, il suffit de compter les points présents à l'intérieur pour obtenir une première ébauche de score.
+
+\subsubsection{Prise en compte du regard}
+
+Nous avions d'abord envisagé de prendre le regard en compte en permanence, avec les limites qui vont avec : la possibilité de faire sortir le véhicule de la route ou encore de prendre les voies en contre-sens, la première étant beaucoup plus problématique que la seconde. Nous avons donc convenu qu'il était plus cohérent de ne considérer le regard dans le choix de la trajectoire du véhicule uniquement en cas de bifurcation --- mais pour cela il faut un détecteur de bifurcations.
+
+Nous avons considéré qu'il y a bifurcation si et seulement si, lors d'une itération, on trouve deux tentacules de scores similaires et éloignés de plus d'un angle $\alpha$ \footnote{le paramétrage de l'angle a été fait par tests empirique sur les bags, de sorte à détecter toutes les bifurcations présentes sur la piste Séville}. En cas de bifurcation, nous ajoutons un bonus de score aux tentacules dans la direction correspondante --- gauche, centre, droite, pour la seconde à venir.
+
+
+\subsubsection{Post-traitement}
+
+La navigation comprend deux autres traitements préalables à l'envoi du score final : un bonus appliqué au tentacule précédent dans le but de stabiliser le choix de trajectoire, puis une pondération de l'angle choisi par rapport à l'angle précédent, toujours dans le même objectif de stabiliser la trajectoire.
+
+\subsubsection{Évaluation et Résultats}
+
+Le modèle a d'abord été testé sur un rosbag, avec pour simuler la direction du regard la création d'un topic "fake gaze" mappé sur les flèches du clavier. Nous avons aussi compté le nombre de zones de bifurcations détectées par le véhicule sur le circuit. Voici quelques données complémentaires :
+
+\begin{itemize}
+    \item L'ordre de grandeur du temps de traitement : 0.1s \footnote{Le temps de traitement varie grandement d'un PC à l'autre ; on n'a donc pas pu restituer de valeur moyenne, n'ayant pas agrégé les valeurs directement depuis le véhicule.}
+    \item Le nombre de bifurcations détectées sur le bag est retranscrit sur le schéma ci-dessous. En bleu les cas qui ne se sont pas présentés dans le rosbag et n'ont donc pas pu être évalués. Au final, 3 bifurcations sont systématiquement détectées, 1 parfois, 1 non, et 2 restent inconnues.
+\end{itemize}
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.3\textwidth]{images/roundaboute.png}
+    \caption{Les bifurcations identifiées sur la piste Séville}
+    \label{fig:Kd_points}
+\end{figure}
+
+
+La démonstration nous a enfin permis de nous rendre compte de comportements émergents du véhicule, que nous allons tenter d'expliquer : 
+
+\begin{itemize}
+    \item Le choix de la trajectoire se fait sur une perception assez grossière de la route, sans conscience des obstacles (poteaux, panneaux, etc.), ce qui peut expliquer pourquoi le véhicule manque régulièrement de frôler des poteaux ou roule un pneu dans l'herbe.
+    \item Le véhicule n'a pas de conscience du code de la route et emprunte la trajectoire de route avec le meilleur score. Il ne prend donc pas en considération la notion de contre-sens.
+    \item Le véhicule navigue à vue sans système de cartographie ni localisation, sa position relative aux bords de route peut changer son comportement. En effet, d'un passage à l'autre sur la piste il peut "choisir" de prendre un rond-point dans un autre sens, de longer un côté ou l'autre, etc. Il serait intéressant de voir si le comportement du véhicule converge ou non au bout d'un moment.
+    \item En l'absence de regard à gauche, le véhicule sort du petit rond-point en prenant la route goudronnée qui mène au parking : cela s'explique par le fait qu'elle rentre dans sa définition de route et est dans le même plan que le début de rond-point, situé dans une pente. Au final, le nombre de points route sur cette sortie est supérieur au nombre de points route dans le virage du rond-point.
+    \item Le véhicule semble parfois se décider au dernier moment à ne pas sortir d'un rond-point, le cas étant particulièrement flagrant sur le gros rond-point de la piste. Cela peut être dû à un effet de seuil (à un certain moment la courbe du rond-point s'aligne précisément avec celle d'un tentacule, lui donnant un score élevé), mais nous n'avons pas de vraie explication pour ce phénomène.
+\end{itemize}
+
+
+
+\section{Commande}
+
+Le module de commande est celui qui transmet les instructions de la voiture. Son rôle est de prendre en compte les informations transmises par le module de navigation et de perception interne afin de donner les bonnes instructions à la voiture. Ce module prend aussi en compte les capteurs de vitesse de la voiture pour réguler sa vitesse.
+
+\begin{figure}[htp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/Commande.png}
+    \caption{Fonctionnement global du module de commande}
+    \label{fig:Command}
+   
+\end{figure}
+
+\subsection{Contrôle longitudinal}
+
+L'implémentation retenue pour le contrôle longitudinal est un contrôleur proportionnel intégral, dont l'équation s'écrit comme suit.
+
+$$u(t) = K_p \cdot e(t) + K_i \int_{0}^{t} e(\tau) \, d\tau$$
+
+Dans cette équation, $e(t)$ est l'erreur à l'instant $t$, $K_p$, $K_i$ sont les gains.\\\\
+
+Le module de contrôle récupère la vitesse longitudinale de la voiture à partir de ses capteurs (depuis le topic /vehicle/kinematics), puis l'utilise afin de calculer l'erreur entre la vitesse effective et la consigne.
+Afin d'éviter des erreurs dues à une valeur d'intégrale trop grande, l'intégrale a été saturée, elle est bornée en positif et en négatif.
+L'algorithme de navigation transmettant l'angle de la roue virtuelle, un contrôle de la vitesse en fonction de la courbure de la route ne peut pas être implémenté. En effet, l'implémentation que nous avons choisie ne nous permet pas d'anticiper suffisamment pour réguler la vitesse. Notre choix s'est donc porté sur une vitesse faible constante, afin de ne pas aller trop vite dans les rond-points.
+
+\subsection{Contrôle latéral}
+Le module de navigation utilisant un algorithme de recherche par tentacules, celui-ci renvoie l'angle du tentacule à suivre. Cet angle est assimilé à l'angle de la roue virtuelle qui découle de l'utilisation d'un modèle bicyclette. Ainsi, aucune loi de contrôle n'a été implémentée dans le module de commande pour le contrôle latéral.
+La relation entre l'angle au volant et l'angle de la roue virtuelle est proportionnelle pour les petits angles, et fonctionne bien pour les grands angles en utilisant la même relation de proportionnalité dans le cadre d'un contrôleur en boucle fermée. Pour une Zoé, cette relation de proportionnalité est d'environ 15.
+
+\subsection{Prise en compte des données des autres modules}
+Le module de commande est celui qui décide des commandes envoyées à la voiture. Pour cela, il prend en compte les sorties du module de navigation et de perception interne, ainsi que les capteurs de la voiture.
+
+Le module a plusieurs variables qui lui permettent d'assurer le contrôle de la voiture. 
+À l'initialisation de l'algorithme, ces valeurs sont initialisées à 0. Elles correspondent à la vitesse de la voiture, la vitesse cible et l'erreur entre la vitesse de la voiture et la vitesse cible. Une variable qui permet de prendre en compte un arrêt d'urgence lancé par le module de navigation est aussi présente, mise à False.
+
+\subsubsection{Vitesse et erreur}
+La vitesse de la voiture est mise à jour à chaque fois qu'un message est publié sur le topic vehicle/kinematics de la voiture. Cette vitesse est utilisée pour calculer l'erreur, qui est à son tour utilisée pour appeler le contrôleur PI. L'erreur est calculée avant l'appel du contrôleur PI, car il est lancé avec des gains différents en fonction du besoin d'accélération ou de freinage. Après avoir obtenu la valeur d'accélération à appliquer par le PI, une fonction se charge d'interpoler les valeurs dans le bon intervalle pour leur publication.
+
+\subsubsection{Arrêt d'urgence}
+Le message d'arrêt d'urgence de la part du module de navigation a la priorité absolue, en effet sa réception signifie qu'aucune route n'est perçue devant la voiture. Une variable permet donc de suivre la réception ou non du signal d'arrêt d'urgence. À sa réception, la consigne de vitesse est mise à 0 et la variable d'arrêt d'urgence est mise à True. Si le message reçu indique qu'il n'y a pas de problème, la variable est mise à False. La consigne de vitesse n'est pas changée, celle-ci nécessitant également de vérifier l'attention du conducteur.
+
+\subsubsection{Attention du conducteur}
+La consigne de vitesse dépend de l'attention du conducteur. La vitesse est mise à 0 si la perception interne renvoie que le conducteur n'est pas attentif. Si la perception interne renvoie que le conducteur est attentif et que le signal d'arrêt d'urgence n'est pas reçu, alors la consigne de vitesse est mise à sa valeur normale, soit environ 10 km/h.
+
+\subsubsection{Contrôle latéral}
+En ce qui concerne le contrôle latéral, le module de contrôle réceptionne l'angle transmis par la navigation, le multiplie par 15 puis le sature afin d'être sûr qu'il est dans le bon intervalle. Une fois cette vérification faite, l'angle au volant est publié sur le topic correspondant.
+
+\section{Affichage}
+
+Pour l'affichage, nous avons finalement choisie Foxglove pour la perception extérieure et OpenCV pour la perception intérieure. 
+
+\subsection{Foxglove }
+Foxglove est un logiciel de visualisation Robotique qui permet de suivre l'évolution de valeurs sur des topics ros. Cette visualisation diffère selon le type de données, et des graphiques peuvent être tracés afin de suivre l'évolution de valeurs dans le temps.
+Pour notre programme, nous avons créé une vue qui nous permet de voir le nuages de points filtré, les tentacules, le tentacule choisi, l'angle de braquage du volant ainsi que la consigne de vitesse. comme le présente la figure \ref{fig:display}
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{display.png}
+    \caption{Visualisation}
+    \label{fig:display}
+   
+\end{figure}
+
+\subsection{OpenCV}
+Pour la perception interne, nous utilisons une fenêtre OpenCV, sur laquelle les visualisations nécessaires sont réalisées. Cette fenêtre affiche les points sur la visage et les yeux du conducteur, les positions de ses pupilles, l'état d'attention du conducteur ainsi que son intention de tourner ou non.
+ 
+
+
+\section{Conclusion}
+
+\subsection{Améliorations}
+
+Après intégration de tous les modules et réalisation de la démonstration, nous avons relevé des points d'amélioration de notre projet : 
+\begin{itemize}
+    \item  On peut penser à une intégration plus fluide des informations du conducteur dans la navigation : pour n'activer certaines fonctions à des moments cohérents. comme la vérification d'une intention de tourner, que lorsque la navigation détecte une bifurcation. 
+    
+    \item Plusieurs paramètres ont été choisis avec des valeurs approximatives et qui fonctionnaient de manière satisfaisante après des tests, ou selon les recommandations d'intelligence artificielle générative. Ces valeurs auraient pu être choisies de manière plus rigoureuse.
+    
+    \item Nous n'avons pas eu le temps de faire le réglage des seuils de perception de l'intention de tourner et d'attention du conducteur sur la voiture. En effet, ces seuils peuvent changer d'une caméra à l'autre. Les valeurs utilisées pendant le challenge n'étaient pas les meilleures, cela rend laborieux de tourner ou de s'arrêter intentionnellement. De plus, un délai de maintien de la pose avant prise en compte de l'information a été ajouté, mais sur la voiture la caméra avait déjà un délai. Il fallait donc anticiper de tourner la tête bien avant le moment où on aurait intuitivement tourné la tête pour signifier une intention de tourner.
+    
+    \item Le virage à gauche n'étant techniquement pas nécessaire pour notre projet (s'engager et sortir des rond-points implique de tourner à droite), l'impasse a été faite sur l'intention de tourner à gauche pour la perception interne. Rajouter la prise en compte d'un regard à gauche aurait permis au véhicule de ne pas rentrer dans la route goudronnée menant au parking.
+    
+    \item Bien que ce n'était pas demandé dans le sujet, on pourrait penser intégrer une prise en compte du code de la route dans l'algorithme de navigation.
+\end{itemize}
+
+
+\subsection{Ce qu'on retient du projet}
+
+Il a été formateur, en plusieurs points. Certains membres du groupe n'étaient familiers ni avec ros2 ni avec git. Ce projet a donc été l'occasion de prendre en main l'outil git et de travailler avec ros2.
+Il a également été l'occasion de nous apprendre à travailler dans un environnement international et multiculturel. En effet, deux membres du groupe étant des étudiants en échange, une bonne partie de la communication interne s'est faites en anglais.
+Malgré des difficultés à implémenter notre système, pouvoir tester son fonctionnement sur la piste et le montrer pendant un challenge est très gratifiant.
+
+\subsection{Conclusion}
+
+Nous avons implémenté les solutions proposées dans notre revue d'étude, parfois avec quelques changements --- avec l'ajout de la détection de la pose du visage par exemple.
+
+Notre proposition pour le projet a quelques avantages et limites dues à nos choix techniques qu'il convient d'expliquer. 
+D'abord, le choix de la navigation à tentacules ne permet pas de planification sur une échelle de temps longue, on navigue à vue ; ce qui pose problème pour l'intégralité des décisions qu'il faudrait anticiper. La commande ne peut pas adapter sa vitesse en ligne droite car la détection d'un virage se fait au moment de tourner, et la sortie de rond-point se fait de façon abrupte.
+De plus, la prise en compte du regard de l'automobiliste n'est pas aussi complète que souhaitée : nous n'avons pas eu le temps d'implémenter une bonne détection du regard à gauche, et la détection de bifurcation (basée sur les différences entre les 2 meilleurs tentacules) est très faillible. 
+
+Nous arrivons tout de même à tirer des résultats à partir d'une perception et d'un algorithme de navigation par tentacule, et à constater des comportements émergent intéressants. 
+
+Le projet a aussi été l'occasion d'une montée en compétences pour tous les membres du groupe à la fois sur git, ros2, les concepts plus théoriques entourant la navigation autonome et la gestion de projet.
+
+\begin{comment}
+
+
+--- Limites / Plus ---
+- Planif très court terme => pas d'anticipation 
+        => la commande est forcément fixe (pas de prise de vitesse en ligne droite)
+        => Pose probablement des pb dans les sorties de rond-point
+        
+- Système de navigation simple, sans étalonnage / pré-entraînement, plutôt léger et fonctionnel même avec une perception dégradée (cas du terrain de sport)
+- Compromis entre la prise en compte du regard conducteur et la garantie de sa sécurité
+
+
+
+--- Ce qu'on retire du projet ---
+
+
+
+
+\end{comment}
+
+
+\printbibliography
+
+\end{document}
+
